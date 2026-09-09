@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 
-function useAnimatedNumber(target: number, duration = 350) {
+function useAnimatedNumber(target: number, duration = 300) {
   const [current, setCurrent] = useState(target);
   const currentRef = useRef(target);
 
@@ -38,11 +38,12 @@ function useAnimatedNumber(target: number, duration = 350) {
 export default function Calculator() {
   const [dailySales, setDailySales] = useState(85000);
   const [leakagePct, setLeakagePct] = useState(8);
-  const [touched, setTouched] = useState(false);
+  const [userInteracted, setUserInteracted] = useState(false);
+  const idleTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Gentle self-animation until merchant interacts
+  // Self-animation that works reliably on both desktop and mobile
   useEffect(() => {
-    if (touched) return;
+    if (userInteracted) return;
 
     let step = 0;
     const salesPts = [65000, 110000, 160000, 220000, 125000, 85000];
@@ -52,22 +53,29 @@ export default function Calculator() {
       step = (step + 1) % salesPts.length;
       setDailySales(salesPts[step]);
       setLeakagePct(leakPts[step]);
-    }, 3400);
+    }, 3200);
 
     return () => clearInterval(interval);
-  }, [touched]);
+  }, [userInteracted]);
+
+  const handleUserChange = () => {
+    setUserInteracted(true);
+    // After 12 seconds of idle inactivity, resume subtle demonstration
+    if (idleTimeoutRef.current) clearTimeout(idleTimeoutRef.current);
+    idleTimeoutRef.current = setTimeout(() => {
+      setUserInteracted(false);
+    }, 12000);
+  };
 
   const rawAnnualTurnover = dailySales * 300; // 300 active trading days
   const rawProjectedLoss = rawAnnualTurnover * (leakagePct / 100);
   const rawRecoverableProfit = Math.round(rawProjectedLoss * 0.85);
 
-  // Smooth interpolated numbers
-  const animatedSales = useAnimatedNumber(dailySales, 250);
-  const animatedTurnover = useAnimatedNumber(rawAnnualTurnover, 300);
-  const animatedLoss = useAnimatedNumber(rawProjectedLoss, 300);
-  const animatedRecoverable = useAnimatedNumber(rawRecoverableProfit, 300);
-
-  const handleInteract = () => setTouched(true);
+  // Smooth interpolated numbers (shorter duration for instant mobile touch feedback)
+  const animatedSales = useAnimatedNumber(dailySales, 180);
+  const animatedTurnover = useAnimatedNumber(rawAnnualTurnover, 220);
+  const animatedLoss = useAnimatedNumber(rawProjectedLoss, 220);
+  const animatedRecoverable = useAnimatedNumber(rawRecoverableProfit, 220);
 
   return (
     <section id="calculator" className="py-28 bg-surface-dim/40 border-b border-border">
@@ -106,13 +114,16 @@ export default function Calculator() {
                 max={500000}
                 step={5000}
                 value={dailySales}
-                onMouseDown={handleInteract}
-                onTouchStart={handleInteract}
+                onInput={(e) => {
+                  handleUserChange();
+                  setDailySales(Number(e.currentTarget.value));
+                }}
                 onChange={(e) => {
-                  handleInteract();
+                  handleUserChange();
                   setDailySales(Number(e.target.value));
                 }}
-                className="my-3 transition-all"
+                className="my-3 w-full cursor-pointer"
+                style={{ touchAction: "pan-y" }}
               />
               <div className="flex justify-between text-[11px] font-bold text-muted uppercase tracking-wider">
                 <span>₦10,000 / day</span>
@@ -136,13 +147,16 @@ export default function Calculator() {
                 max={20}
                 step={1}
                 value={leakagePct}
-                onMouseDown={handleInteract}
-                onTouchStart={handleInteract}
+                onInput={(e) => {
+                  handleUserChange();
+                  setLeakagePct(Number(e.currentTarget.value));
+                }}
                 onChange={(e) => {
-                  handleInteract();
+                  handleUserChange();
                   setLeakagePct(Number(e.target.value));
                 }}
-                className="my-3 transition-all"
+                className="my-3 w-full cursor-pointer"
+                style={{ touchAction: "pan-y" }}
               />
               <div className="flex justify-between text-[11px] font-bold text-muted uppercase tracking-wider">
                 <span>2% (Tight audit)</span>
@@ -151,10 +165,10 @@ export default function Calculator() {
             </div>
           </div>
 
-          {/* Audit Results Bar with Animated Counters */}
+          {/* Audit Results Bar (Completely flat and grounded - no move up / shadow animation) */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-10">
             {/* Box 1 */}
-            <div className="bg-surface hover:bg-white rounded-2xl p-6 border border-border transition-all duration-300 hover:shadow-md hover:-translate-y-1">
+            <div className="bg-surface rounded-2xl p-6 border border-border">
               <span className="text-muted text-[11px] font-black uppercase tracking-wider block mb-1">
                 PROJECTED ANNUAL TURNOVER
               </span>
@@ -167,7 +181,7 @@ export default function Calculator() {
             </div>
 
             {/* Box 2 */}
-            <div className="bg-surface hover:bg-white rounded-2xl p-6 border border-red-100 transition-all duration-300 hover:shadow-md hover:-translate-y-1">
+            <div className="bg-surface rounded-2xl p-6 border border-red-100">
               <span className="text-red-500 text-[11px] font-black uppercase tracking-wider block mb-1">
                 ESTIMATED ANNUAL CAPITAL LOSS
               </span>
@@ -180,7 +194,7 @@ export default function Calculator() {
             </div>
 
             {/* Box 3 */}
-            <div className="bg-warm/40 hover:bg-warm/60 rounded-2xl p-6 border border-accent/20 transition-all duration-300 hover:shadow-md hover:-translate-y-1">
+            <div className="bg-warm/40 rounded-2xl p-6 border border-accent/20">
               <span className="text-accent-deep text-[11px] font-black uppercase tracking-wider block mb-1">
                 RECOVERABLE WITH RECORD AM
               </span>

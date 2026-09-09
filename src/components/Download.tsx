@@ -3,19 +3,19 @@
 import { useState } from "react";
 
 export default function Download() {
-  const [qrTilt, setQrTilt] = useState({ x: 0, y: 0, active: false });
+  const [cardTilt, setCardTilt] = useState({ x: 0, y: 0, active: false });
 
-  const handleQrMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handleCardMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     const normX = (x / rect.width - 0.5) * 2;
     const normY = (y / rect.height - 0.5) * 2;
-    setQrTilt({ x: -normY * 12, y: normX * 12, active: true });
+    setCardTilt({ x: -normY * 12, y: normX * 12, active: true });
   };
 
-  const handleQrMouseLeave = () => {
-    setQrTilt({ x: 0, y: 0, active: false });
+  const handleCardMouseLeave = () => {
+    setCardTilt({ x: 0, y: 0, active: false });
   };
 
   return (
@@ -93,70 +93,25 @@ export default function Download() {
             </div>
           </div>
 
-          {/* Scannable Physical QR Card with Interactive 3D Tilt */}
+          {/* Showcase Visual: Authentic Merchant in Shop Recording on Device with 3D Tilt */}
           <div
-            onMouseMove={handleQrMouseMove}
-            onMouseLeave={handleQrMouseLeave}
-            className="bg-white rounded-3xl p-8 border border-white/20 shadow-[0_20px_50px_-10px_rgba(0,0,0,0.25)] hover:shadow-[0_25px_60px_-10px_rgba(0,0,0,0.35)] flex flex-col items-center text-center max-w-xs w-full transition-all duration-300 cursor-pointer"
+            onMouseMove={handleCardMouseMove}
+            onMouseLeave={handleCardMouseLeave}
+            className="bg-white/10 p-2.5 sm:p-3 rounded-[32px] border border-white/25 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.35)] backdrop-blur-sm max-w-md w-full transition-all duration-300 cursor-pointer group select-none"
             style={{
-              transform: qrTilt.active
-                ? `perspective(600px) rotateX(${qrTilt.x}deg) rotateY(${qrTilt.y}deg) scale3d(1.03, 1.03, 1.03)`
+              transform: cardTilt.active
+                ? `perspective(600px) rotateX(${cardTilt.x}deg) rotateY(${cardTilt.y}deg) scale3d(1.02, 1.02, 1.02)`
                 : "perspective(600px) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)",
-              transition: qrTilt.active ? "transform 0.08s ease-out" : "transform 0.5s cubic-bezier(0.16, 1, 0.3, 1)",
+              transition: cardTilt.active ? "transform 0.08s ease-out" : "transform 0.5s cubic-bezier(0.16, 1, 0.3, 1)",
             }}
           >
-            <div className="w-10 h-10 rounded-xl bg-warm border border-[#dde8f0] flex items-center justify-center mb-4 p-1.5 transition-transform duration-300 hover:scale-110">
-              <img src="/logo.png" alt="Record Am" className="w-6 h-6 object-contain" />
+            <div className="relative rounded-[24px] overflow-hidden aspect-[4/3] bg-dark/20">
+              <img
+                src="/merchant-recording.jpg"
+                alt="Nigerian retail shopkeeper recording daily stock and sales on his phone"
+                className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+              />
             </div>
-
-            <span className="text-dark font-black text-[15px] tracking-tight mb-3">
-              Scan to install on phone
-            </span>
-
-            {/* High-contrast vector QR Code */}
-            <div className="p-3 bg-surface rounded-2xl border border-border mb-4 transition-transform duration-300 group-hover:scale-105">
-              <svg viewBox="0 0 100 100" className="w-32 h-32">
-                {/* Position detection squares with Atomic Tangerine accents */}
-                <rect x="0" y="0" width="25" height="25" fill="#0F172A" />
-                <rect x="5" y="5" width="15" height="15" fill="#FFFFFF" />
-                <rect x="8" y="8" width="9" height="9" fill="#ff6b35" />
-
-                <rect x="75" y="0" width="25" height="25" fill="#0F172A" />
-                <rect x="80" y="5" width="15" height="15" fill="#FFFFFF" />
-                <rect x="83" y="8" width="9" height="9" fill="#ff6b35" />
-
-                <rect x="0" y="75" width="25" height="25" fill="#0F172A" />
-                <rect x="5" y="80" width="15" height="15" fill="#FFFFFF" />
-                <rect x="8" y="83" width="9" height="9" fill="#ff6b35" />
-
-                {/* Data Pixels */}
-                <rect x="35" y="5" width="5" height="10" fill="#0F172A" />
-                <rect x="45" y="15" width="10" height="5" fill="#0F172A" />
-                <rect x="60" y="5" width="5" height="5" fill="#0F172A" />
-                <rect x="65" y="15" width="5" height="10" fill="#0F172A" />
-                <rect x="30" y="30" width="15" height="5" fill="#0F172A" />
-                <rect x="50" y="35" width="5" height="15" fill="#0F172A" />
-                <rect x="60" y="30" width="10" height="10" fill="#0F172A" />
-                <rect x="80" y="35" width="5" height="5" fill="#0F172A" />
-                <rect x="90" y="45" width="5" height="10" fill="#0F172A" />
-                <rect x="10" y="40" width="10" height="5" fill="#0F172A" />
-                <rect x="5" y="50" width="5" height="5" fill="#0F172A" />
-                <rect x="25" y="55" width="5" height="10" fill="#0F172A" />
-                <rect x="35" y="65" width="10" height="5" fill="#0F172A" />
-                <rect x="30" y="80" width="5" height="15" fill="#0F172A" />
-                <rect x="40" y="75" width="15" height="5" fill="#0F172A" />
-                <rect x="60" y="85" width="10" height="5" fill="#0F172A" />
-                <rect x="65" y="65" width="5" height="10" fill="#0F172A" />
-                <rect x="50" y="55" width="15" height="5" fill="#0F172A" />
-                <rect x="75" y="60" width="20" height="5" fill="#0F172A" />
-                <rect x="85" y="75" width="5" height="15" fill="#0F172A" />
-                <rect x="90" y="90" width="10" height="5" fill="#0F172A" />
-              </svg>
-            </div>
-
-            <span className="text-[11px] font-semibold text-muted">
-              Point your camera or QR reader to initiate direct APK download.
-            </span>
           </div>
         </div>
       </div>

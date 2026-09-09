@@ -176,18 +176,6 @@ body {
   box-shadow: inset 0 0 2px rgba(99, 102, 241, 0.5);
 }
 
-.flagship-glare {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 45%;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 65%);
-  pointer-events: none;
-  z-index: 15;
-  border-radius: 38px 38px 0 0;
-}
-
 /* ─── Scrollbar Suppression ─── */
 
 .no-scrollbar {
@@ -327,6 +315,17 @@ input[type="range"]::-moz-range-thumb {
 
 .animate-aura {
   animation: auraPulse 6s ease-in-out infinite;
+}
+
+@keyframes buttonPop {
+  0% { transform: scale(1); }
+  35% { transform: scale(0.90); }
+  70% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+
+.animate-button-pop {
+  animation: buttonPop 0.42s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
 }
 
 @keyframes toastSlide {

@@ -5,13 +5,17 @@ import { useState, useRef, useEffect } from "react";
 export default function PhoneDemo() {
   const [revenueHidden, setRevenueHidden] = useState(false);
   const [activeTab, setActiveTab] = useState<"hub" | "inventory" | "sales" | "debts" | "more">("hub");
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
   const [displayedRevenue, setDisplayedRevenue] = useState(0);
   const [isBellRinging, setIsBellRinging] = useState(false);
+  const [activeBtn, setActiveBtn] = useState<string | null>(null);
+  const [stockAddedBanner, setStockAddedBanner] = useState(false);
+  const toastTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const stockBannerTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   // 3D Parallax Tilt State
   const phoneRef = useRef<HTMLDivElement>(null);
-  const [tilt, setTilt] = useState({ x: 0, y: 0, glareX: 50, glareY: 0, active: false });
+  const [tilt, setTilt] = useState({ x: 0, y: 0, active: false });
 
   // Initial Count-Up Animation
   useEffect(() => {
@@ -35,13 +39,6 @@ export default function PhoneDemo() {
     return () => cancelAnimationFrame(frameId);
   }, []);
 
-  // Toast Auto-Dismiss
-  useEffect(() => {
-    if (!toastMessage) return;
-    const timer = setTimeout(() => setToastMessage(null), 2400);
-    return () => clearTimeout(timer);
-  }, [toastMessage]);
-
   // Handle Mouse Move for 3D Tilt
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!phoneRef.current) return;
@@ -53,25 +50,45 @@ export default function PhoneDemo() {
     const normX = (x / rect.width - 0.5) * 2;
     const normY = (y / rect.height - 0.5) * 2;
 
-    const maxTilt = 12; // degrees
+    const maxTilt = 10; // degrees
     setTilt({
       x: -normY * maxTilt,
       y: normX * maxTilt,
-      glareX: 30 + normX * 40,
-      glareY: 30 + normY * 30,
       active: true,
     });
   };
 
   const handleMouseLeave = () => {
-    setTilt({ x: 0, y: 0, glareX: 50, glareY: 0, active: false });
+    setTilt({ x: 0, y: 0, active: false });
   };
 
-  const triggerToast = (msg: string) => {
-    setToastMessage(msg);
+  const triggerToast = (msg: string, btnKey?: string) => {
+    if (btnKey) {
+      setActiveBtn(btnKey);
+      setTimeout(() => setActiveBtn(null), 450);
+    }
+    if (toastTimeoutRef.current) {
+      clearTimeout(toastTimeoutRef.current);
+    }
+    // Set unique timestamp ID so the toast component remounts and animates freshly every time
+    setToast({ id: Date.now(), message: msg });
+    toastTimeoutRef.current = setTimeout(() => {
+      setToast(null);
+    }, 2800);
   };
 
-  const triggerBell = () => {
+  const handleAddStockClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    triggerToast("📦 Stock added: +50 units (Indomie Carton)", "stock");
+    setStockAddedBanner(true);
+    if (stockBannerTimeoutRef.current) clearTimeout(stockBannerTimeoutRef.current);
+    stockBannerTimeoutRef.current = setTimeout(() => {
+      setStockAddedBanner(false);
+    }, 2800);
+  };
+
+  const triggerBell = (e: React.MouseEvent) => {
+    e.stopPropagation();
     setIsBellRinging(true);
     triggerToast("🔔 2 unread low-stock notifications");
     setTimeout(() => setIsBellRinging(false), 1200);
@@ -97,16 +114,6 @@ export default function PhoneDemo() {
         <div className="flagship-camera"></div>
       </div>
 
-      {/* Screen Glare Highlight with Dynamic Light Following */}
-      <div
-        className="flagship-glare transition-opacity duration-300"
-        style={{
-          background: `linear-gradient(${115 + tilt.y * 2}deg, rgba(255, 255, 255, ${
-            tilt.active ? 0.14 : 0.08
-          }) 0%, rgba(255, 255, 255, 0) 65%)`,
-        }}
-      ></div>
-
       {/* Phone Screen: Exact Steel Azure (#004e89) Dashboard from User's App */}
       <div className="flagship-screen">
         {/* Status Bar */}
@@ -121,12 +128,12 @@ export default function PhoneDemo() {
           </div>
         </div>
 
-        {/* Floating Mini Interactive Toast */}
-        {toastMessage && (
-          <div className="absolute top-12 left-4 right-4 z-30 animate-toast">
+        {/* Floating Mini Interactive Toast (Always animates fresh on click) */}
+        {toast && (
+          <div key={toast.id} className="absolute top-12 left-4 right-4 z-30 animate-toast pointer-events-none">
             <div className="bg-dark/95 backdrop-blur-md text-white text-[11px] font-bold py-2 px-3 rounded-xl border border-white/20 shadow-xl flex items-center justify-between">
-              <span>{toastMessage}</span>
-              <span className="text-[9px] text-accent font-black uppercase">LIVE</span>
+              <span>{toast.message}</span>
+              <span className="text-[9px] text-accent font-black uppercase">NOTIFICATION</span>
             </div>
           </div>
         )}
@@ -154,6 +161,7 @@ export default function PhoneDemo() {
               {/* Notification Bell with Ringing Animation & Unread Badge */}
               <div className="relative">
                 <button
+                  type="button"
                   onClick={triggerBell}
                   className={`w-10 h-10 rounded-2xl bg-white/10 border border-white/10 flex items-center justify-center text-white transition-colors hover:bg-white/15 cursor-pointer ${
                     isBellRinging ? "animate-bell" : "animate-bell"
@@ -172,15 +180,15 @@ export default function PhoneDemo() {
               </div>
             </div>
 
-            {/* Aura Circle with Revenue Amount */}
+            {/* Revenue Display */}
             <div className="my-1 py-3 flex flex-col items-center justify-center relative">
-              {/* Radial Aura Glow with Gentle Ambient Pulse */}
-              <div className="w-48 h-48 rounded-full bg-white/[0.06] absolute -z-0 blur-[1px] animate-aura"></div>
-
               {/* Overline with Privacy Toggle */}
               <div
                 className="flex items-center gap-1.5 cursor-pointer text-white/60 hover:text-white/90 transition-colors z-10 mb-1 active:scale-95"
-                onClick={() => setRevenueHidden(!revenueHidden)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setRevenueHidden(!revenueHidden);
+                }}
               >
                 <span className="text-[10px] font-bold uppercase tracking-[0.16em]">
                   TODAY&apos;S REVENUE
@@ -215,14 +223,23 @@ export default function PhoneDemo() {
               </div>
             </div>
 
-            {/* Quick Action Pill Buttons with Interactive Toast Feedback */}
+            {/* Quick Action Pill Buttons (relative z-20 guaranteed in front) */}
             <div
-              className="flex items-center justify-between gap-1.5 my-2.5 py-0.5 overflow-hidden no-scrollbar"
+              className="relative z-20 flex items-center justify-between gap-1.5 my-2.5 py-0.5 overflow-hidden no-scrollbar"
               style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
             >
+              {/* Record Sale Button */}
               <button
-                onClick={() => triggerToast("🛒 New POS sale checkout opened")}
-                className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 border border-white/15 text-white text-[10px] font-bold shadow-sm whitespace-nowrap transition-all cursor-pointer"
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  triggerToast("🛒 New POS sale checkout opened", "sale");
+                }}
+                className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border text-[10px] font-bold shadow-sm whitespace-nowrap transition-all duration-200 cursor-pointer select-none ${
+                  activeBtn === "sale"
+                    ? "animate-button-pop bg-accent text-white border-white/40 shadow-[0_0_14px_rgba(255,107,53,0.7)]"
+                    : "bg-white/10 hover:bg-white/20 active:scale-90 border-white/15 text-white"
+                }`}
               >
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
                   <circle cx="9" cy="21" r="1" />
@@ -232,20 +249,44 @@ export default function PhoneDemo() {
                 <span>Record Sale</span>
               </button>
 
+              {/* Add Stock Button with Guaranteed Click & Pop Animation */}
               <button
-                onClick={() => triggerToast("📦 Restock batch catalog opened")}
-                className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 border border-white/15 text-white text-[10px] font-bold shadow-sm whitespace-nowrap transition-all cursor-pointer"
+                type="button"
+                onClick={handleAddStockClick}
+                className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border text-[10px] font-bold shadow-sm whitespace-nowrap transition-all duration-200 cursor-pointer select-none ${
+                  activeBtn === "stock"
+                    ? "animate-button-pop bg-accent text-white border-white/40 shadow-[0_0_14px_rgba(255,107,53,0.7)]"
+                    : "bg-white/10 hover:bg-white/20 active:scale-90 border-white/15 text-white"
+                }`}
               >
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                <svg
+                  width="11"
+                  height="11"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  className={`transition-transform duration-300 ${activeBtn === "stock" ? "rotate-180 scale-125" : ""}`}
+                >
                   <line x1="12" y1="5" x2="12" y2="19" />
                   <line x1="5" y1="12" x2="19" y2="12" />
                 </svg>
                 <span>Add Stock</span>
               </button>
 
+              {/* Expense Button */}
               <button
-                onClick={() => triggerToast("₦ Overhead shop expense logged")}
-                className="flex-1 flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 border border-white/15 text-white text-[10px] font-bold shadow-sm whitespace-nowrap transition-all cursor-pointer"
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  triggerToast("₦ Overhead shop expense logged", "expense");
+                }}
+                className={`flex-1 flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl border text-[10px] font-bold shadow-sm whitespace-nowrap transition-all duration-200 cursor-pointer select-none ${
+                  activeBtn === "expense"
+                    ? "animate-button-pop bg-accent text-white border-white/40 shadow-[0_0_14px_rgba(255,107,53,0.7)]"
+                    : "bg-white/10 hover:bg-white/20 active:scale-90 border-white/15 text-white"
+                }`}
               >
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
                   <line x1="5" y1="12" x2="19" y2="12" />
@@ -254,21 +295,38 @@ export default function PhoneDemo() {
               </button>
             </div>
 
-            {/* Inventory Alert Banner Card */}
+            {/* Inventory Alert Banner Card (Reflects stock addition live) */}
             <div
-              onClick={() => triggerToast("⚠️ 1 product low: Rice 50kg (3 bags left)")}
-              className="mt-2.5 p-2.5 rounded-2xl bg-white/[0.06] hover:bg-white/10 border border-white/10 flex items-center justify-between shadow-sm cursor-pointer transition-colors active:scale-[0.98]"
+              onClick={(e) => {
+                e.stopPropagation();
+                triggerToast(stockAddedBanner ? "✓ Stock healthy: 298 units active" : "⚠️ 1 product low: Rice 50kg (3 bags left)");
+              }}
+              className={`mt-2.5 p-2.5 rounded-2xl border transition-all duration-300 flex items-center justify-between shadow-sm cursor-pointer active:scale-[0.98] ${
+                stockAddedBanner
+                  ? "bg-emerald-500/20 border-emerald-400/40"
+                  : "bg-white/[0.06] hover:bg-white/10 border-white/10"
+              }`}
             >
               <div className="flex items-center gap-2.5">
-                <div className="w-7 h-7 rounded-full bg-red-500/20 border border-red-500/30 flex items-center justify-center text-red-300 font-bold text-[12px]">
-                  !
+                <div
+                  className={`w-7 h-7 rounded-full border flex items-center justify-center font-bold text-[12px] transition-colors ${
+                    stockAddedBanner
+                      ? "bg-emerald-400/30 border-emerald-400/50 text-emerald-200"
+                      : "bg-red-500/20 border-red-500/30 text-red-300"
+                  }`}
+                >
+                  {stockAddedBanner ? "✓" : "!"}
                 </div>
                 <div>
-                  <span className="block text-[9px] font-bold text-accent uppercase tracking-wider leading-tight">
-                    INVENTORY ALERT
+                  <span
+                    className={`block text-[9px] font-bold uppercase tracking-wider leading-tight transition-colors ${
+                      stockAddedBanner ? "text-emerald-300" : "text-accent"
+                    }`}
+                  >
+                    {stockAddedBanner ? "STOCK UPDATED" : "INVENTORY ALERT"}
                   </span>
                   <span className="block text-white font-semibold text-[11px] leading-tight">
-                    1 product is running low
+                    {stockAddedBanner ? "+50 units added · Inventory healthy" : "1 product is running low"}
                   </span>
                 </div>
               </div>
@@ -278,22 +336,21 @@ export default function PhoneDemo() {
               </svg>
             </div>
 
-            {/* Changed & Active Recent Transactions */}
+            {/* Recent Transactions (Clean header, 4 transactions) */}
             <div className="mt-3.5">
-              <div className="flex items-center justify-between mb-2">
+              <div className="mb-2">
                 <span className="block text-[10px] font-bold text-white/50 uppercase tracking-[0.14em]">
                   RECENT ACTIVITY
                 </span>
-                <span className="text-[9px] font-semibold text-[#2ecc71] flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#2ecc71] animate-ping"></span>
-                  Live
-                </span>
               </div>
 
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-1.5">
                 {/* Item 1: Debt Repayment */}
                 <div
-                  onClick={() => triggerToast("🧾 Receipt: Chidera Okon paid ₦45,000 via Transfer")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerToast("🧾 Receipt: Chidera Okon paid ₦45,000 via Transfer");
+                  }}
                   className="flex items-center justify-between py-1.5 px-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/5 cursor-pointer transition-colors"
                 >
                   <div className="flex items-center gap-2.5">
@@ -313,7 +370,10 @@ export default function PhoneDemo() {
 
                 {/* Item 2: Major Sale */}
                 <div
-                  onClick={() => triggerToast("🧾 Receipt: Mama Blessing bought 2x Rice, 1x Oil")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerToast("🧾 Receipt: Mama Blessing bought 2x Rice, 1x Oil");
+                  }}
                   className="flex items-center justify-between py-1.5 px-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/5 cursor-pointer transition-colors"
                 >
                   <div className="flex items-center gap-2.5">
@@ -332,7 +392,10 @@ export default function PhoneDemo() {
 
                 {/* Item 3: Quick POS Walk-in */}
                 <div
-                  onClick={() => triggerToast("🧾 Receipt: Walk-in POS print purchase")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerToast("🧾 Receipt: Walk-in POS print purchase");
+                  }}
                   className="flex items-center justify-between py-1.5 px-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/5 cursor-pointer transition-colors"
                 >
                   <div className="flex items-center gap-2.5">
@@ -348,6 +411,28 @@ export default function PhoneDemo() {
                   </div>
                   <span className="text-[#2ecc71] font-bold text-[12px]">+₦5,500</span>
                 </div>
+
+                {/* Item 4: Alhaji Garba */}
+                <div
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerToast("🧾 Receipt: Alhaji Garba paid ₦38,500");
+                  }}
+                  className="flex items-center justify-between py-1.5 px-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/5 cursor-pointer transition-colors"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-full bg-emerald-400/20 text-emerald-300 flex items-center justify-center">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                    </div>
+                    <div>
+                      <span className="block text-white font-semibold text-[12px] leading-tight">Alhaji Garba</span>
+                      <span className="block text-white/50 text-[9px]">1x Cement, 2x Paint · 10:02 AM</span>
+                    </div>
+                  </div>
+                  <span className="text-[#2ecc71] font-bold text-[12px]">+₦38,500</span>
+                </div>
               </div>
             </div>
           </div>
@@ -356,7 +441,11 @@ export default function PhoneDemo() {
           <div className="mt-3 -mx-4 -mb-2 bg-[#0F172A] border-t border-white/10 px-2 pt-2 pb-2.5 flex items-center justify-around">
             {/* Hub (Selected) */}
             <button
-              onClick={() => setActiveTab("hub")}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveTab("hub");
+              }}
               className="flex flex-col items-center gap-1 text-accent transition-transform active:scale-95"
             >
               <div className="px-3 py-1 rounded-xl bg-accent/15 border border-accent/40">
@@ -371,7 +460,9 @@ export default function PhoneDemo() {
 
             {/* Inventory */}
             <button
-              onClick={() => {
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
                 setActiveTab("inventory");
                 triggerToast("📦 248 products in stock");
               }}
@@ -389,7 +480,9 @@ export default function PhoneDemo() {
 
             {/* Sales */}
             <button
-              onClick={() => {
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
                 setActiveTab("sales");
                 triggerToast("🛒 14 sales completed today");
               }}
@@ -407,7 +500,9 @@ export default function PhoneDemo() {
 
             {/* Debts */}
             <button
-              onClick={() => {
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
                 setActiveTab("debts");
                 triggerToast("👥 3 active customer debts");
               }}
@@ -426,7 +521,9 @@ export default function PhoneDemo() {
 
             {/* More */}
             <button
-              onClick={() => {
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
                 setActiveTab("more");
                 triggerToast("⚙️ Settings, staff roles & Bluetooth print");
               }}

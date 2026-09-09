@@ -69,7 +69,7 @@ function FeatureCard({
       onMouseMove={handleMouseMove}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      className="group relative bg-surface hover:bg-white border border-border hover:border-accent/40 rounded-3xl p-7 transition-all duration-300 hover:-translate-y-1.5 hover:shadow-[0_16px_36px_-10px_rgba(0,78,137,0.12)] flex flex-col justify-between overflow-hidden"
+      className="group relative bg-surface hover:bg-white border border-border hover:border-accent/40 rounded-3xl p-7 transition-colors duration-250 flex flex-col justify-between overflow-hidden"
     >
       {/* Interactive Cursor Spotlight Gradient */}
       <div
@@ -91,7 +91,7 @@ function FeatureCard({
             {f.tag}
           </span>
           <div
-            className="w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-300 group-hover:scale-110 group-hover:rotate-6 group-hover:shadow-md"
+            className="w-10 h-10 rounded-xl flex items-center justify-center transition-transform duration-300 group-hover:scale-105"
             style={{ background: f.iconBg }}
           >
             <svg

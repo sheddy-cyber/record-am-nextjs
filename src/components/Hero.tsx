@@ -1,4 +1,5 @@
 import PhoneDemo from "./PhoneDemo";
+import TypewriterHeadline from "./TypewriterHeadline";
 
 export default function Hero() {
   return (
@@ -15,13 +16,8 @@ export default function Hero() {
               </span>
             </div>
 
-            {/* Main Headline: Exactly user requested */}
-            <h1 className="text-[44px] sm:text-[56px] lg:text-[68px] font-black text-ink leading-[1.02] tracking-tight mb-6">
-              Sales, stock, expenses? <br />
-              <span className="text-accent underline decoration-[#ff6b35]/30 underline-offset-8">
-                Record am!
-              </span>
-            </h1>
+            {/* Main Headline: Animated typewriter entry */}
+            <TypewriterHeadline />
 
             {/* Unconventional, grounded copy */}
             <p className="text-muted text-[17px] sm:text-[19px] leading-relaxed mb-8 max-w-xl font-normal">
