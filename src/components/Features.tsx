@@ -38,7 +38,7 @@ export default function Features() {
             href="#download"
             className="text-accent font-bold hover:underline inline-flex items-center gap-1 flex-shrink-0 transition-transform hover:translate-x-1"
           >
-            Download app to explore all features →
+            Download test APK to explore all features →
           </a>
         </div>
       </div>

@@ -38,12 +38,26 @@ export default function Footer() {
           </div>
         </div>
 
-        {/* Bottom Colophon Bar */}
+        {/* Bottom Colophon Bar with Tester Contact */}
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-[12px] text-dark-muted font-medium">
           <span>
-            © {new Date().getFullYear()} Record Am · Native Android Build v1.0.0
+            © {new Date().getFullYear()} Record Am · Android Test Build
           </span>
-          <div className="flex items-center gap-6">
+          <div className="flex flex-wrap items-center gap-5 sm:gap-6">
+            <a
+              href="https://wa.me/2349023470238?text=Hi%20Shedrach,%20I'm%20testing%20the%20Record%20Am%20APK.%20Here%27s%20my%20feedback:"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#25D366] hover:underline font-semibold"
+            >
+              Feedback: 09023470238
+            </a>
+            <a
+              href="mailto:christophershedrach61@gmail.com?subject=Record%20Am%20APK%20Feedback"
+              className="hover:text-white transition-colors"
+            >
+              christophershedrach61@gmail.com
+            </a>
             <span>
               Engineered by{" "}
               <a

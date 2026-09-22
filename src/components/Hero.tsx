@@ -12,20 +12,20 @@ export default function Hero() {
             <div className="inline-flex items-center gap-2.5 bg-warm border border-[#dde8f0] px-4 py-2 rounded-full mb-8 shadow-sm">
               <span className="w-2 h-2 rounded-full bg-accent animate-ping"></span>
               <span className="text-[12px] font-bold text-ink uppercase tracking-wider">
-                V1.0.0 RELEASE · ANDROID NATIVE
+                ANDROID APK · PUBLIC TEST BUILD
               </span>
             </div>
 
             {/* Main Headline: Animated typewriter entry */}
             <TypewriterHeadline />
 
-            {/* Unconventional, grounded copy */}
+            {/* Grounded product copy */}
             <p className="text-muted text-[17px] sm:text-[19px] leading-relaxed mb-8 max-w-xl font-normal">
               Built for Nigerian retail shops that run at high speed. 
               Manage inventory, record multi-item sales, track customer debt on WhatsApp, and balance daily cash — without needing the internet.
             </p>
 
-            {/* Replaced checkmarks with bespoke vector SVG icons */}
+            {/* Core capability badges */}
             <div className="flex flex-wrap gap-2.5 mb-10 text-[12px] font-semibold text-ink">
               {/* Icon 1: Offline SQLite Database */}
               <div className="px-3.5 py-2 rounded-xl bg-card border border-border shadow-sm flex items-center gap-2.5">
@@ -47,7 +47,7 @@ export default function Hero() {
                 <span>100% Offline SQLite</span>
               </div>
 
-              {/* Icon 2: Zero Monthly Fees / Price Tag */}
+              {/* Icon 2: Zero Monthly Fees */}
               <div className="px-3.5 py-2 rounded-xl bg-card border border-border shadow-sm flex items-center gap-2.5">
                 <svg
                   width="15"
@@ -107,10 +107,9 @@ export default function Hero() {
                   <polyline points="7 10 12 15 17 10" />
                   <line x1="12" y1="15" x2="12" y2="3" />
                 </svg>
-                <span>Download Signed APK</span>
+                <span>Download APK (Test Build)</span>
               </a>
 
-              {/* Updated messaging: Explore Key Features instead of 9 Modules */}
               <a
                 href="#features"
                 className="inline-flex items-center gap-2 px-7 py-4 rounded-2xl text-[15px] font-bold text-ink bg-card border border-border hover:border-border-dark transition-all hover:bg-surface"

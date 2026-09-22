@@ -49,7 +49,7 @@ export default function Navbar() {
 
         {/* Desktop CTA */}
         <div className="hidden md:flex items-center gap-4">
-          <span className="text-[11px] font-semibold text-muted tracking-wider uppercase">Android APK · v1.0.0</span>
+          <span className="text-[11px] font-semibold text-muted tracking-wider uppercase">Android APK · Test Build</span>
           <a
             href="#download"
             className="inline-flex items-center gap-2 bg-accent hover:bg-accent-deep text-white px-5 py-2.5 rounded-xl text-[14px] font-bold transition-all shadow-[0_4px_14px_rgba(255,107,53,0.3)] hover:shadow-[0_6px_20px_rgba(255,107,53,0.4)]"

@@ -19,7 +19,7 @@ export default function Download() {
   };
 
   return (
-    <section id="download" className="py-28 bg-accent text-white relative overflow-hidden">
+    <section id="download" className="py-24 lg:py-28 bg-accent text-white relative overflow-hidden">
       {/* Subtle Background Pattern Lines for Texture */}
       <div className="absolute inset-0 opacity-10 pointer-events-none">
         <svg width="100%" height="100%">
@@ -37,7 +37,7 @@ export default function Download() {
           {/* Text & Action Column */}
           <div className="max-w-xl text-center lg:text-left">
             <span className="text-white/80 text-[11px] font-black uppercase tracking-[0.25em] block mb-4">
-              DIRECT ANDROID DOWNLOAD · FREE FOR LIFE
+              DIRECT ANDROID DOWNLOAD · PUBLIC PREVIEW
             </span>
 
             <h2 className="text-4xl sm:text-5xl lg:text-[54px] font-black text-white leading-[1.04] tracking-tight mb-6">
@@ -85,7 +85,7 @@ export default function Download() {
                 ~41 MB Lean Native
               </span>
               <span className="text-[12px] font-bold text-white bg-white/15 hover:bg-white/25 border border-white/25 px-3.5 py-1.5 rounded-full transition-colors cursor-default">
-                v1.0.0 Stable
+                Public Test Build (v1.0.0)
               </span>
               <span className="text-[12px] font-bold text-white bg-white/15 hover:bg-white/25 border border-white/25 px-3.5 py-1.5 rounded-full transition-colors cursor-default">
                 Android 7.0+ Nougat to 14+
@@ -112,6 +112,45 @@ export default function Download() {
                 className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
               />
             </div>
+          </div>
+        </div>
+
+        {/* Clear, elegant callout: Public Test Purpose & Feedback */}
+        <div className="mt-12 bg-dark/40 border border-white/20 rounded-2xl p-6 backdrop-blur-md flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
+          <div className="flex items-start gap-3.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 mt-1.5 flex-shrink-0 animate-ping"></span>
+            <div>
+              <p className="text-[14px] text-white font-medium leading-relaxed">
+                <strong className="text-white font-bold">Public Testrun Notice:</strong> I am releasing this APK so interested users can test it out in their retail shops and share feedback. Your thoughts and suggestions will directly inform how I make the app better.
+              </p>
+              <p className="text-[12px] text-white/70 mt-1">
+                Notice a bug, workflow friction, or have an idea? Reach out directly:
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 flex-shrink-0 self-stretch sm:self-auto justify-end">
+            <a
+              href="https://wa.me/2349023470238?text=Hi%20Shedrach,%20I'm%20testing%20the%20Record%20Am%20APK.%20Here%27s%20my%20feedback:"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#20ba59] text-white text-[13px] font-bold shadow-sm transition-all hover:-translate-y-0.5"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
+              </svg>
+              <span>WhatsApp: 09023470238</span>
+            </a>
+            <a
+              href="mailto:christophershedrach61@gmail.com?subject=Record%20Am%20APK%20Feedback"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 text-[13px] font-semibold transition-all hover:-translate-y-0.5"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="2" y="4" width="20" height="16" rx="2" />
+                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+              </svg>
+              <span>Email Feedback</span>
+            </a>
           </div>
         </div>
       </div>

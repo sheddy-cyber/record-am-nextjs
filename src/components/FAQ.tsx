@@ -15,7 +15,7 @@ const faqs = [
   },
   {
     num: "03",
-    q: "How do I install the signed APK?",
+    q: "How do I install the APK on Android?",
     a: "Download the APK file directly from this page. On your Android phone, tap the downloaded file to install. If prompted, toggle 'Allow from this source' in your Android security settings. The app installs in seconds with zero bloat.",
   },
   {
@@ -30,8 +30,13 @@ const faqs = [
   },
   {
     num: "06",
+    q: "Is this a test build, and how can I share feedback?",
+    a: "Yes, I am currently test-running Record Am and releasing this APK so interested users can test it out in their stores. Your feedback will directly inform upcoming improvements and features. You can send thoughts, bug reports, or suggestions directly on WhatsApp (09023470238) or email christophershedrach61@gmail.com.",
+  },
+  {
+    num: "07",
     q: "Is it really 100% free with no hidden charges?",
-    a: "Yes. Record Am is completely free. There are no monthly subscription fees, no locked premium paywalls, and no ads interrupting your counter checkout. It is built as a robust, permanent retail utility for everyday trade.",
+    a: "Yes. Record Am is completely free. There are no monthly subscription fees, no locked premium paywalls, and no ads interrupting your counter checkout. It is built as a robust, practical retail utility for everyday trade.",
   },
 ];
 
@@ -50,7 +55,7 @@ export default function FAQ() {
             Frequently asked questions
           </h2>
           <p className="text-muted text-[16px] leading-relaxed font-normal">
-            Everything you need to know about offline storage, device compatibility, and data safety.
+            Everything you need to know about offline storage, device compatibility, data safety, and testing.
           </p>
         </div>
 

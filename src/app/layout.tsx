@@ -5,7 +5,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Record Am — Sales, stock, expenses? Record am!",
   description:
-    "Free offline-first bookkeeping & inventory app built for Nigerian trade. Log sales, track inventory, manage debts, and close each business day with total clarity.",
+    "Free offline-first bookkeeping & inventory app built for Nigerian trade. Log sales, track inventory, manage debts, and close each business day with total clarity. Download the public test APK.",
   icons: {
     icon: "/icon.png",
     shortcut: "/icon.png",
