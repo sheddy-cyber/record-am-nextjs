@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import AuthShell from "@/components/auth/AuthShell";
+import AuthShell, { AuthFooterLink } from "@/components/auth/AuthShell";
 import VerifyForm from "./VerifyForm";
 
-export const metadata: Metadata = { title: "Enter code · Record Am", robots: { index: false } };
+export const metadata: Metadata = { title: "Enter code · Record Am" };
 
 export default async function VerifyPage({ searchParams }: PageProps<"/verify">) {
   const params = await searchParams;
@@ -12,14 +11,14 @@ export default async function VerifyPage({ searchParams }: PageProps<"/verify">)
   const inviteNote = typeof params.invite_note === "string" ? params.invite_note.slice(0, 200) : "";
   return (
     <AuthShell
-      title={type === "recovery" ? "Reset your password" : "Confirm your email"}
+      title={type === "recovery" ? "Check your email" : "Confirm your email"}
       subtitle={
         <>
-          If an account exists for <strong className="text-ink">{email || "your email"}</strong>, we&apos;ve sent it a
-          6-digit code. Enter it below. Check your spam folder if it hasn&apos;t arrived in a few minutes.
+          If an account exists for <strong className="font-semibold text-ra-ink">{email || "your email"}</strong>, we&apos;ve
+          sent it a 6-digit code. It can take a few minutes; check spam too.
         </>
       }
-      footer={<Link href="/login" className="text-accent font-bold hover:underline">Back to sign in</Link>}
+      footer={<AuthFooterLink prompt="Wrong place?" action="Back to sign in" href="/login" />}
     >
       <VerifyForm email={email} type={type} inviteNote={inviteNote} />
     </AuthShell>

@@ -388,3 +388,149 @@ input[type="range"]::-moz-range-thumb {
 .hamburger.active span:nth-child(3) {
   transform: rotate(-45deg) translate(4.5px, -4.5px);
 }
+
+/* ════════════════════════════════════════════════════════════════════════
+   RECORD AM WEB APP — the phone app's design system ("Deep Water")
+   Used by sign-in, admin and /app pages (class .ra-app). The marketing
+   landing page above keeps its own look.
+   Palette: Coolors 001219 · 005F73 · 0A9396 · 94D2BD · E9D8A6 · EE9B00 ·
+   CA6702 · BB3E03 · AE2012 · 9B2226. Ink text, petrol teal is the one
+   colour that means "act here", marigold is the brand spark. Surfaces
+   separate by tone, not shadow. Dark is "deep dark": a true-black page.
+   Values mirror constants/index.ts in the phone app.
+   ════════════════════════════════════════════════════════════════════════ */
+
+@theme inline {
+  --font-geist: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-ra-paper: var(--ra-paper);
+  --color-ra-paper-deep: var(--ra-paper-deep);
+  --color-ra-card: var(--ra-card);
+  --color-ra-ink: var(--ra-ink);
+  --color-ra-ink2: var(--ra-ink2);
+  --color-ra-hero: var(--ra-hero);
+  --color-ra-graphite: var(--ra-graphite);
+  --color-ra-slate: var(--ra-slate);
+  --color-ra-stone: var(--ra-stone);
+  --color-ra-pebble: var(--ra-pebble);
+  --color-ra-line: var(--ra-line);
+  --color-ra-line-soft: var(--ra-line-soft);
+  --color-ra-line-strong: var(--ra-line-strong);
+  --color-ra-brand: var(--ra-brand);
+  --color-ra-brand-deep: var(--ra-brand-deep);
+  --color-ra-brand-text: var(--ra-brand-text);
+  --color-ra-brand-tint: var(--ra-brand-tint);
+  --color-ra-brand-border: var(--ra-brand-border);
+  --color-ra-spark: var(--ra-spark);
+  --color-ra-spark-text: var(--ra-spark-text);
+  --color-ra-spark-tint: var(--ra-spark-tint);
+  --color-ra-green: var(--ra-green);
+  --color-ra-green-text: var(--ra-green-text);
+  --color-ra-green-tint: var(--ra-green-tint);
+  --color-ra-green-border: var(--ra-green-border);
+  --color-ra-amber: var(--ra-amber);
+  --color-ra-amber-text: var(--ra-amber-text);
+  --color-ra-amber-tint: var(--ra-amber-tint);
+  --color-ra-amber-border: var(--ra-amber-border);
+  --color-ra-red: var(--ra-red);
+  --color-ra-red-text: var(--ra-red-text);
+  --color-ra-red-tint: var(--ra-red-tint);
+  --color-ra-red-border: var(--ra-red-border);
+  --color-ra-blue-text: var(--ra-blue-text);
+  --color-ra-blue-tint: var(--ra-blue-tint);
+  --color-ra-blue-border: var(--ra-blue-border);
+  --color-ra-on-ink: var(--ra-on-ink);
+  --color-ra-on-ink-muted: var(--ra-on-ink-muted);
+  --color-ra-wash: var(--ra-wash);
+  --color-ra-accent-wash: var(--ra-accent-wash);
+  --color-ra-scrim: var(--ra-scrim);
+}
+
+:root {
+  --ra-paper: #ffffff;
+  --ra-paper-deep: #e9efef;
+  --ra-card: #ffffff;
+  --ra-ink: #001219;
+  --ra-ink2: #0b2a33;
+  --ra-hero: #001219;
+  --ra-graphite: #3e5560;
+  --ra-slate: #546b74;
+  --ra-stone: #7a8f96;
+  --ra-pebble: #a9b8bd;
+  --ra-line: #dde5e7;
+  --ra-line-soft: #e8eeef;
+  --ra-line-strong: #c9d5d8;
+  --ra-brand: #005f73;
+  --ra-brand-deep: #004a5a;
+  --ra-brand-text: #005f73;
+  --ra-brand-tint: #e0eef0;
+  --ra-brand-border: #b9d7dc;
+  --ra-spark: #ee9b00;
+  --ra-spark-text: #8a5a00;
+  --ra-spark-tint: #fdf0d5;
+  --ra-green: #1f8a5b;
+  --ra-green-text: #17704a;
+  --ra-green-tint: #e3f2ea;
+  --ra-green-border: #bfe0ce;
+  --ra-amber: #ca6702;
+  --ra-amber-text: #9a4e02;
+  --ra-amber-tint: #fbebd6;
+  --ra-amber-border: #f1d3ae;
+  --ra-red: #ae2012;
+  --ra-red-text: #9b2226;
+  --ra-red-tint: #f8e3e0;
+  --ra-red-border: #efc4bf;
+  --ra-blue-text: #08767a;
+  --ra-blue-tint: #dff2f1;
+  --ra-blue-border: #b4dedb;
+  --ra-on-ink: #ffffff;
+  --ra-on-ink-muted: rgba(255, 255, 255, 0.72);
+  --ra-wash: rgba(0, 18, 25, 0.05);
+  --ra-accent-wash: rgba(0, 95, 115, 0.08);
+  --ra-scrim: rgba(0, 18, 25, 0.42);
+}
+
+/* Deep dark: follows the device unless the person picked Light or Dark. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ra-paper: #000000; --ra-paper-deep: #141d21; --ra-card: #0c1417; --ra-ink: #eef3f4; --ra-ink2: #dce5e7;
+    --ra-hero: #0e2a31; --ra-graphite: #a3b2b7; --ra-slate: #8a9ba1; --ra-stone: #76878d; --ra-pebble: #4d5c62;
+    --ra-line: #26333a; --ra-line-soft: #1a2428; --ra-line-strong: #34444b; --ra-brand: #00879c; --ra-brand-deep: #00748a;
+    --ra-brand-text: #4fc3d2; --ra-brand-tint: #062a31; --ra-brand-border: #0f4650; --ra-spark-text: #f5b640; --ra-spark-tint: #2b1e05;
+    --ra-green: #1f9a64; --ra-green-text: #4cd195; --ra-green-tint: #0b261a; --ra-green-border: #16432f;
+    --ra-amber: #d9770f; --ra-amber-text: #f2a54a; --ra-amber-tint: #2b1a07; --ra-amber-border: #4a2e0e;
+    --ra-red: #e5484d; --ra-red-text: #ff7b76; --ra-red-tint: #2c0f10; --ra-red-border: #521d1d;
+    --ra-blue-text: #5bd0d2; --ra-blue-tint: #062628; --ra-blue-border: #0e4446;
+    --ra-on-ink: #001219; --ra-on-ink-muted: rgba(0, 18, 25, 0.62); --ra-wash: rgba(255, 255, 255, 0.06);
+    --ra-accent-wash: rgba(79, 195, 210, 0.1); --ra-scrim: rgba(0, 0, 0, 0.72);
+  }
+}
+:root[data-theme="dark"] {
+  --ra-paper: #000000; --ra-paper-deep: #141d21; --ra-card: #0c1417; --ra-ink: #eef3f4; --ra-ink2: #dce5e7;
+  --ra-hero: #0e2a31; --ra-graphite: #a3b2b7; --ra-slate: #8a9ba1; --ra-stone: #76878d; --ra-pebble: #4d5c62;
+  --ra-line: #26333a; --ra-line-soft: #1a2428; --ra-line-strong: #34444b; --ra-brand: #00879c; --ra-brand-deep: #00748a;
+  --ra-brand-text: #4fc3d2; --ra-brand-tint: #062a31; --ra-brand-border: #0f4650; --ra-spark-text: #f5b640; --ra-spark-tint: #2b1e05;
+  --ra-green: #1f9a64; --ra-green-text: #4cd195; --ra-green-tint: #0b261a; --ra-green-border: #16432f;
+  --ra-amber: #d9770f; --ra-amber-text: #f2a54a; --ra-amber-tint: #2b1a07; --ra-amber-border: #4a2e0e;
+  --ra-red: #e5484d; --ra-red-text: #ff7b76; --ra-red-tint: #2c0f10; --ra-red-border: #521d1d;
+  --ra-blue-text: #5bd0d2; --ra-blue-tint: #062628; --ra-blue-border: #0e4446;
+  --ra-on-ink: #001219; --ra-on-ink-muted: rgba(0, 18, 25, 0.62); --ra-wash: rgba(255, 255, 255, 0.06);
+  --ra-accent-wash: rgba(79, 195, 210, 0.1); --ra-scrim: rgba(0, 0, 0, 0.72);
+}
+
+.ra-app {
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--ra-paper);
+  color: var(--ra-ink);
+  letter-spacing: -0.006em;
+  min-height: 100dvh;
+  -webkit-tap-highlight-color: transparent;
+}
+:root:has(.ra-app) { background: var(--ra-paper); color-scheme: light; }
+:root[data-theme="dark"]:has(.ra-app) { color-scheme: dark; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]):has(.ra-app) { color-scheme: dark; } }
+.ra-app ::selection { background: var(--ra-accent-wash); color: var(--ra-ink); }
+.ra-app .ra-num { font-variant-numeric: tabular-nums; }
+.ra-app :focus-visible { outline: 2px solid var(--ra-brand); outline-offset: 2px; border-radius: 6px; }
+.ra-app input:focus-visible, .ra-app textarea:focus-visible, .ra-app select:focus-visible { outline: none; }
+@media (prefers-reduced-motion: reduce) { .ra-app *, .ra-app *::before, .ra-app *::after { transition: none !important; animation: none !important; } }
+body:has(.ra-app) { background: var(--ra-paper); color: var(--ra-ink); }

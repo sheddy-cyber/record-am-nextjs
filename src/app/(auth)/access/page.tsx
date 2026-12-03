@@ -2,26 +2,30 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import AuthShell from "@/components/auth/AuthShell";
 import SignOutButton from "@/components/auth/SignOutButton";
+import { ButtonLink, Notice } from "@/components/ra/ui";
 import { checkAccess, getSessionUser } from "@/lib/server/session";
 import { emailRequestUrl, whatsappRequestUrl } from "@/config/contact";
 import InviteForm from "./InviteForm";
 import ClearOnBlocked from "./ClearOnBlocked";
 
-export const metadata: Metadata = { title: "Access · Record Am", robots: { index: false } };
+export const metadata: Metadata = { title: "Access · Record Am" };
 export const dynamic = "force-dynamic";
 
 const COPY = {
   pending: {
     title: "Waiting for approval",
-    body: "Your account is set up, but the web app is invite-only. Once your access is approved you'll be able to use it here. If you were sent an invite code, enter it below.",
+    body: "Your account is ready, but the web app is invite-only. You'll be able to use it here once your access is approved. Got an invite code? Enter it below.",
+    tone: "info" as const,
   },
   rejected: {
     title: "Access not approved",
     body: "Your request to use the web app wasn't approved. If you think this is a mistake, get in touch.",
+    tone: "warning" as const,
   },
   revoked: {
     title: "Access removed",
-    body: "This account no longer has access to the web app. Any records saved in this browser have been removed from this device. Get in touch if you think this is a mistake.",
+    body: "This account no longer has access to the web app, and anything it saved in this browser has been removed from this device. Your phone app is not affected.",
+    tone: "danger" as const,
   },
 } as const;
 
@@ -37,26 +41,23 @@ export default async function AccessPage() {
       title={copy.title}
       subtitle={
         <>
-          Signed in as <strong className="text-ink">{user.email}</strong>
+          Signed in as <span className="font-medium text-ra-ink break-all">{user.email}</span>
         </>
       }
       footer={<SignOutButton />}
     >
       {status !== "pending" && <ClearOnBlocked />}
-      <p className="text-[15px] text-ink leading-relaxed mb-6">{copy.body}</p>
+      <Notice tone={copy.tone} className="mb-6">
+        {copy.body}
+      </Notice>
       {status === "pending" && <InviteForm />}
-      <div className="flex flex-col sm:flex-row gap-2.5 mt-6">
-        <a
-          href={whatsappRequestUrl()}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex-1 text-center bg-[#25D366] hover:bg-[#20ba59] text-white px-4 py-3 rounded-xl text-[14px] font-bold"
-        >
-          Message on WhatsApp
-        </a>
-        <a href={emailRequestUrl()} className="flex-1 text-center bg-dark hover:bg-dark-surface text-white px-4 py-3 rounded-xl text-[14px] font-bold">
-          Send an email
-        </a>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-6">
+        <ButtonLink href={whatsappRequestUrl()} variant="secondary" icon="phone" target="_blank" rel="noopener noreferrer" external>
+          WhatsApp
+        </ButtonLink>
+        <ButtonLink href={emailRequestUrl()} variant="secondary" icon="mail" external>
+          Email
+        </ButtonLink>
       </div>
     </AuthShell>
   );

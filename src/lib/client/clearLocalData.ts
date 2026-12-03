@@ -3,8 +3,9 @@
  * database, the outbox, cached responses and local settings. Run on sign-out
  * and whenever the server says the account no longer has access.
  * The public landing page's cached files are left alone.
+ * @param to where other open tabs of the app should go (they are told to leave).
  */
-export async function clearLocalData(): Promise<void> {
+export async function clearLocalData(to: "/login" | "/access" | "/app" = "/login"): Promise<void> {
   try {
     if ("indexedDB" in window && typeof indexedDB.databases === "function") {
       const dbs = await indexedDB.databases();
@@ -41,14 +42,66 @@ export async function clearLocalData(): Promise<void> {
   // Tell the service worker (and other tabs) to drop anything user-specific.
   try {
     navigator.serviceWorker?.controller?.postMessage({ type: "CLEAR_USER_DATA" });
-    new BroadcastChannel("record-am").postMessage({ type: "signed-out" });
+    new BroadcastChannel("record-am").postMessage({ type: "signed-out", to });
   } catch {
     /* ignore */
   }
 }
 
+// Survives clearLocalData on purpose (different prefix): it records that the
+// server still has to be told about a sign-out made while offline.
+const SIGNOUT_PENDING = "recordam.signout-pending";
+
+async function serverSignOut(): Promise<boolean> {
+  try {
+    const res = await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function signOutEverywhereLocal(): Promise<void> {
-  await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => undefined);
+  const reached = await serverSignOut();
+  if (!reached) {
+    try {
+      localStorage.setItem(SIGNOUT_PENDING, "1");
+    } catch {
+      /* ignore */
+    }
+  }
   await clearLocalData();
   window.location.replace("/login");
+}
+
+/**
+ * Finishes a sign-out that was made offline. Returns "none" if there was
+ * nothing to do, "done" once the server session is ended, or "failed" while
+ * the server still can't be reached (the app must stay closed meanwhile).
+ */
+export async function finishPendingSignOut(): Promise<"none" | "done" | "failed"> {
+  let pending = false;
+  try {
+    pending = localStorage.getItem(SIGNOUT_PENDING) === "1";
+  } catch {
+    return "none";
+  }
+  if (!pending) return "none";
+  if (!(await serverSignOut())) return "failed";
+  try {
+    localStorage.removeItem(SIGNOUT_PENDING);
+  } catch {
+    /* ignore */
+  }
+  await clearLocalData();
+  return "done";
+}
+
+/** A fresh sign-in replaces any sign-out still waiting from offline. */
+export function clearPendingSignOut() {
+  try {
+    localStorage.removeItem(SIGNOUT_PENDING);
+  } catch {
+    /* ignore */
+  }
 }

@@ -1,0 +1,301 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import BrandMark from "@/components/ra/BrandMark";
+import Icon from "@/components/ra/Icon";
+import { Button } from "@/components/ra/ui";
+import { useOnline } from "@/components/ra/useOnline";
+import SignOutButton from "@/components/auth/SignOutButton";
+import { clearLocalData, finishPendingSignOut } from "@/lib/client/clearLocalData";
+import { OFFLINE_GRACE_MS, readLocalSession, verifySession, type LocalSession } from "@/lib/client/session";
+import { registerServiceWorker } from "@/lib/client/pwa";
+import { AppSessionContext, initials } from "./AppSession";
+import { SIDEBAR, TABS, isActive, moreOwns } from "./nav";
+import ThemeSwitch from "./ThemeSwitch";
+import { InstallButton } from "./Install";
+import UpdateToast from "./UpdateToast";
+
+type Phase = "checking" | "ready" | "offline-signed-out" | "locked";
+const RECHECK_MS = 5 * 60 * 1000;
+
+/**
+ * Opens the app only for an approved account, online or off:
+ * - online, the server is asked on load, on reconnect, on return to the tab
+ *   and every five minutes; signed out or blocked → local data is wiped and
+ *   the person leaves the app;
+ * - offline, the app opens only for the account last confirmed on this
+ *   device, and only within 7 days of that confirmation.
+ */
+export default function AppShell({ children }: { children: React.ReactNode }) {
+  const online = useOnline();
+  const [phase, setPhase] = useState<Phase>("checking");
+  const [session, setSession] = useState<LocalSession | null>(null);
+
+  const check = useCallback(async () => {
+    // A sign-out made offline is finished before anything else is shown.
+    const pending = await finishPendingSignOut();
+    if (pending === "done") {
+      window.location.replace("/login");
+      return;
+    }
+    if (pending === "failed") {
+      setSession(null);
+      setPhase("offline-signed-out");
+      return;
+    }
+    const result = await verifySession();
+    if (result.kind === "approved") {
+      setSession(result.session);
+      setPhase("ready");
+      // Only an account the server just approved gets the app kept for offline use.
+      registerServiceWorker();
+      return;
+    }
+    if (result.kind === "signed-out" || result.kind === "blocked") {
+      const to = result.kind === "signed-out" ? "/login" : "/access";
+      await clearLocalData(to);
+      window.location.replace(to);
+      return;
+    }
+    // Server unreachable: fall back to this device's last confirmation.
+    const local = readLocalSession();
+    if (!local) setPhase("offline-signed-out");
+    else if (Date.now() - local.verifiedAt > OFFLINE_GRACE_MS) setPhase("locked");
+    else {
+      setSession(local);
+      setPhase("ready");
+      registerServiceWorker();
+    }
+  }, []);
+
+  useEffect(() => {
+    // Show the app straight away for a recently confirmed account; the server check runs alongside.
+    const local = readLocalSession();
+    const signOutPending = localStorage.getItem("recordam.signout-pending") === "1";
+    if (local && !signOutPending && Date.now() - local.verifiedAt <= OFFLINE_GRACE_MS) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setSession(local);
+      setPhase("ready");
+    }
+    void check();
+
+    const onVisible = () => document.visibilityState === "visible" && void check();
+    window.addEventListener("online", check);
+    document.addEventListener("visibilitychange", onVisible);
+    const timer = setInterval(check, RECHECK_MS);
+    let channel: BroadcastChannel | null = null;
+    try {
+      channel = new BroadcastChannel("record-am");
+      channel.onmessage = (e) => {
+        if (e.data?.type !== "signed-out") return;
+        const to = e.data.to;
+        window.location.replace(to === "/access" || to === "/app" ? to : "/login");
+      };
+    } catch {
+      /* older browsers: the periodic check still catches sign-outs */
+    }
+    return () => {
+      window.removeEventListener("online", check);
+      document.removeEventListener("visibilitychange", onVisible);
+      clearInterval(timer);
+      channel?.close();
+    };
+  }, [check]);
+
+  if (phase === "checking") return <Splash />;
+  if (phase === "offline-signed-out")
+    return (
+      <Blocker
+        icon="wifi-off"
+        title="You're offline"
+        body="Connect to the internet and sign in to use Record Am on this device."
+        onRetry={check}
+      />
+    );
+  if (phase === "locked" || !session)
+    return (
+      <Blocker
+        icon="lock"
+        title="Connect to keep going"
+        body="For your security, Record Am checks your account at least once a week. Connect to the internet to continue; nothing on this device is lost."
+        onRetry={check}
+      />
+    );
+
+  return (
+    <AppSessionContext.Provider value={{ session, online }}>
+      <div className="min-h-dvh lg:flex">
+        <Sidebar session={session} />
+        <div className="flex-1 min-w-0">
+          <ConnectionBanner online={online} />
+          <main className="mx-auto w-full max-w-[1120px] px-5 sm:px-8 lg:px-12 pt-[max(20px,env(safe-area-inset-top))] lg:pt-10 pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-14">
+            {children}
+          </main>
+        </div>
+        <TabBar />
+        <UpdateToast />
+      </div>
+    </AppSessionContext.Provider>
+  );
+}
+
+function Sidebar({ session }: { session: LocalSession }) {
+  const pathname = usePathname();
+  return (
+    <aside className="hidden lg:flex sticky top-0 h-dvh w-[264px] shrink-0 flex-col bg-ra-card border-r border-ra-line px-4 py-6 [--ra-icon-cut:var(--ra-paper-deep)]">
+      <Link href="/app" className="flex items-center gap-3 px-2 mb-8">
+        <BrandMark size={34} />
+        <span className="text-[17px] font-semibold tracking-[-0.3px]">Record Am</span>
+      </Link>
+      <nav aria-label="Main" className="flex flex-col gap-1">
+        {SIDEBAR.map((item) => {
+          const active = isActive(pathname, item.href);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-current={active ? "page" : undefined}
+              className={`flex items-center gap-3 h-11 px-3 rounded-[12px] text-[15px] font-medium transition-colors ${
+                active ? "bg-ra-paper-deep text-ra-ink" : "text-ra-graphite hover:bg-ra-wash hover:text-ra-ink"
+              }`}
+            >
+              <Icon name={active ? item.activeIcon : item.icon} size={21} />
+              {item.label}
+            </Link>
+          );
+        })}
+      </nav>
+      <div className="mt-auto flex flex-col gap-3">
+        <InstallButton compact />
+        <div className="rounded-[18px] bg-ra-paper-deep p-3">
+          <div className="flex items-center gap-3">
+            <span className="w-9 h-9 rounded-full bg-ra-brand-tint text-ra-brand-text text-[13px] font-semibold inline-flex items-center justify-center">
+              {initials(session)}
+            </span>
+            <div className="min-w-0">
+              <p className="text-[14px] font-medium truncate">{session.fullName || "Your account"}</p>
+              <p className="text-[12.5px] text-ra-stone truncate">{session.email}</p>
+            </div>
+          </div>
+          <div className="mt-3">
+            <ThemeSwitch />
+          </div>
+          <div className="mt-3 flex items-center justify-between">
+            {session.isAdmin ? (
+              <a href="/admin" className="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-ra-brand-text hover:opacity-70">
+                <Icon name="shield" size={16} /> Admin
+              </a>
+            ) : (
+              <span />
+            )}
+            <SignOutButton className="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-ra-graphite hover:text-ra-ink disabled:opacity-50" />
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function TabBar() {
+  const pathname = usePathname();
+  return (
+    <nav
+      aria-label="Main"
+      className="lg:hidden fixed inset-x-0 bottom-0 z-30 bg-ra-card border-t border-ra-line-strong pt-1.5 pb-[env(safe-area-inset-bottom)] flex"
+    >
+      {TABS.map((tab) => {
+        const active = tab.href === "/app/more" ? moreOwns(pathname) : isActive(pathname, tab.href);
+        return (
+          <Link
+            key={tab.href}
+            href={tab.href}
+            aria-current={active ? "page" : undefined}
+            className={`flex-1 h-[50px] flex flex-col items-center justify-center ${active ? "text-ra-ink" : "text-ra-stone"}`}
+          >
+            <Icon name={active ? tab.activeIcon : tab.icon} size={24} />
+            <span className="text-[10.5px] font-medium tracking-[0.1px] mt-[3px]">{tab.label}</span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function ConnectionBanner({ online }: { online: boolean }) {
+  const [backOnline, setBackOnline] = useState(false);
+  const [wasOffline, setWasOffline] = useState(false);
+
+  useEffect(() => {
+    if (!online) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setWasOffline(true);
+      return;
+    }
+    if (!wasOffline) return;
+    setBackOnline(true);
+    setWasOffline(false);
+    const t = setTimeout(() => setBackOnline(false), 3000);
+    return () => clearTimeout(t);
+  }, [online, wasOffline]);
+
+  if (!online)
+    return (
+      <div role="status" className="sticky top-0 z-20 bg-ra-amber-tint text-ra-amber-text border-b border-ra-amber-border">
+        <p className="mx-auto max-w-[1120px] px-5 sm:px-8 lg:px-12 py-2.5 pt-[max(10px,env(safe-area-inset-top))] flex items-center gap-2 text-[14px]">
+          <Icon name="wifi-off" size={17} />
+          <span>
+            <strong className="font-semibold">You&apos;re offline.</strong> Record Am will reconnect on its own.
+          </span>
+        </p>
+      </div>
+    );
+  if (backOnline)
+    return (
+      <div role="status" className="sticky top-0 z-20 bg-ra-green-tint text-ra-green-text border-b border-ra-green-border">
+        <p className="mx-auto max-w-[1120px] px-5 sm:px-8 lg:px-12 py-2.5 pt-[max(10px,env(safe-area-inset-top))] flex items-center gap-2 text-[14px] font-medium">
+          <Icon name="wifi" size={17} /> Back online
+        </p>
+      </div>
+    );
+  return null;
+}
+
+function Splash() {
+  return (
+    <div className="min-h-dvh flex items-center justify-center" aria-busy="true" aria-label="Opening Record Am">
+      <div className="animate-pulse">
+        <BrandMark size={64} />
+      </div>
+    </div>
+  );
+}
+
+function Blocker({ icon, title, body, onRetry }: { icon: "wifi-off" | "lock"; title: string; body: string; onRetry: () => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="min-h-dvh flex items-center justify-center px-6">
+      <div className="max-w-[380px] w-full">
+        <span className="w-14 h-14 rounded-[18px] bg-ra-paper-deep text-ra-ink inline-flex items-center justify-center mb-6">
+          <Icon name={icon} size={26} />
+        </span>
+        <h1 className="text-[30px] leading-[36px] font-semibold tracking-[-0.9px]">{title}</h1>
+        <p className="text-[16px] leading-[23px] text-ra-graphite mt-2.5 mb-8">{body}</p>
+        <Button
+          size="lg"
+          full
+          loading={busy}
+          icon="refresh-cw"
+          onClick={async () => {
+            setBusy(true);
+            await onRetry();
+            setBusy(false);
+          }}
+        >
+          Try again
+        </Button>
+      </div>
+    </div>
+  );
+}

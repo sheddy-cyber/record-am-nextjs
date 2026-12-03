@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { api } from "@/lib/client/api";
-import { Field, Notice, SubmitButton, fieldClass } from "@/components/auth/FormBits";
+import { Button, Field, Notice, TextInput } from "@/components/ra/ui";
 
 export default function InviteForm() {
   const [busy, setBusy] = useState(false);
@@ -24,10 +24,14 @@ export default function InviteForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="border-t border-border pt-6">
-      {error && <Notice kind="error">{error}</Notice>}
+    <form onSubmit={onSubmit}>
+      {error && (
+        <Notice tone="danger" className="mb-4">
+          {error}
+        </Notice>
+      )}
       <Field id="code" label="Invite code">
-        <input
+        <TextInput
           id="code"
           name="code"
           required
@@ -35,10 +39,12 @@ export default function InviteForm() {
           autoComplete="off"
           spellCheck={false}
           placeholder="XXXX-XXXX-XXXX-XXXX"
-          className={`${fieldClass} font-mono uppercase tracking-wider`}
+          className="font-mono uppercase tracking-wider"
         />
       </Field>
-      <SubmitButton busy={busy}>Use invite</SubmitButton>
+      <Button type="submit" size="lg" full loading={busy}>
+        Use invite
+      </Button>
     </form>
   );
 }

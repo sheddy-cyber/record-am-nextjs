@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import SmoothScroll from "@/components/SmoothScroll";
+import Script from "next/script";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -9,9 +9,14 @@ export const metadata: Metadata = {
   icons: {
     icon: "/icon.png",
     shortcut: "/icon.png",
-    apple: "/icon.png",
+    apple: "/icons/apple-touch-icon.png",
   },
 };
+
+// Applies a saved Light/Dark choice before first paint (no flash). The key
+// matches the phone app's and survives sign-out on purpose: it's a display
+// preference, not account data.
+const THEME_SCRIPT = `try{var t=localStorage.getItem('recordam.theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}`;
 
 export default function RootLayout({
   children,
@@ -19,9 +24,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body className="antialiased min-h-screen">
-        <SmoothScroll />
+        <Script id="ra-theme" strategy="beforeInteractive">
+          {THEME_SCRIPT}
+        </Script>
         {children}
       </body>
     </html>

@@ -1,11 +1,13 @@
 "use client";
 
-import Image from "next/image";
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client/api";
+import { finishPendingSignOut } from "@/lib/client/clearLocalData";
 import SignOutButton from "@/components/auth/SignOutButton";
 import { OWNER_NAME } from "@/config/contact";
+import BrandMark from "@/components/ra/BrandMark";
+import Icon from "@/components/ra/Icon";
+import { Badge, ButtonLink, LargeTitle, Notice, buttonClass, inputClass, type BadgeTone } from "@/components/ra/ui";
 
 type Request = {
   id: string;
@@ -66,31 +68,31 @@ const waNumber = (v: string) => {
   return digits;
 };
 
-const badge: Record<string, string> = {
-  approved: "bg-success/15 text-[#1e8449]",
-  active: "bg-success/15 text-[#1e8449]",
-  pending: "bg-[#f5b041]/20 text-[#9a6206]",
-  new: "bg-accent-light text-accent-deep",
-  contacted: "bg-navy/10 text-navy",
-  rejected: "bg-danger/10 text-danger",
-  revoked: "bg-danger/10 text-danger",
-  cancelled: "bg-surface-dim text-muted",
-  expired: "bg-surface-dim text-muted",
-  used: "bg-navy/10 text-navy",
+const TONE: Record<string, BadgeTone> = {
+  approved: "success",
+  active: "success",
+  pending: "warning",
+  new: "spark",
+  contacted: "info",
+  rejected: "danger",
+  revoked: "danger",
+  cancelled: "neutral",
+  expired: "neutral",
+  used: "info",
+};
+const LABEL: Record<string, string> = {
+  approved: "Approved", active: "Active", pending: "Pending", new: "New", contacted: "Contacted",
+  rejected: "Declined", revoked: "Revoked", cancelled: "Cancelled", expired: "Expired", used: "Used",
 };
 
-function Badge({ value, label }: { value: string; label?: string }) {
-  return (
-    <span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-black uppercase tracking-wide ${badge[value] ?? "bg-surface-dim text-muted"}`}>
-      {label ?? value}
-    </span>
-  );
+function StatusBadge({ value, label }: { value: string; label?: string }) {
+  return <Badge tone={TONE[value] ?? "neutral"}>{label ?? LABEL[value] ?? value}</Badge>;
 }
 
-const btn = "px-3 py-1.5 rounded-lg text-[13px] font-bold border transition disabled:opacity-50";
-const btnPrimary = `${btn} bg-accent border-accent text-white hover:bg-accent-deep`;
-const btnGhost = `${btn} bg-white border-border text-ink hover:border-border-dark`;
-const btnDanger = `${btn} bg-white border-danger/40 text-danger hover:bg-danger/5`;
+const btnPrimary = buttonClass("primary", "sm");
+const btnGhost = buttonClass("secondary", "sm");
+const btnDanger = buttonClass("danger-soft", "sm");
+const selectClass = "min-h-[38px] rounded-[11px] border border-ra-line bg-ra-card px-3 text-[14px] text-ra-ink outline-none focus:border-ra-ink";
 
 export default function AdminDashboard({ email }: { email: string }) {
   const [tab, setTab] = useState<"requests" | "accounts" | "invites" | "activity">("requests");
@@ -100,6 +102,11 @@ export default function AdminDashboard({ email }: { email: string }) {
   const [newInvite, setNewInvite] = useState<NewInvite | null>(null);
 
   const load = useCallback(async () => {
+    // A sign-out made offline on this device is finished first.
+    if ((await finishPendingSignOut()) !== "none") {
+      window.location.replace("/login");
+      return;
+    }
     const res = await api<Overview>("/api/admin/overview");
     if (res.ok) {
       setData(res);
@@ -146,65 +153,75 @@ export default function AdminDashboard({ email }: { email: string }) {
     [data],
   );
 
+  const tabs = [
+    ["requests", "Requests", counts.newRequests],
+    ["accounts", "Accounts", counts.pending],
+    ["invites", "Invites", 0],
+    ["activity", "Activity", 0],
+  ] as const;
+
   return (
-    <div className="min-h-screen bg-surface">
-      <header className="bg-card border-b border-border">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+    <div className="min-h-dvh bg-ra-paper">
+      <header className="sticky top-0 z-20 bg-ra-paper/90 backdrop-blur border-b border-ra-line">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="w-9 h-9 rounded-xl bg-warm border border-[#dde8f0] flex items-center justify-center p-1.5 shrink-0">
-              <Image src="/logo.png" alt="" width={22} height={22} />
-            </span>
-            <span className="font-black text-ink tracking-tight">Admin</span>
-            <span className="hidden sm:inline text-[13px] text-muted truncate">{email}</span>
+            <BrandMark size={32} />
+            <div className="min-w-0 leading-tight">
+              <p className="text-[16px] font-semibold tracking-[-0.2px] text-ra-ink">Admin</p>
+              <p className="hidden sm:block text-[12.5px] text-ra-stone truncate">{email}</p>
+            </div>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 sm:gap-3">
             {busy && (
-              <span role="status" className="text-[13px] font-bold text-accent animate-pulse">
+              <span role="status" className="inline-flex items-center gap-1.5 text-[13px] font-medium text-ra-brand-text">
+                <span className="w-1.5 h-1.5 rounded-full bg-ra-brand animate-pulse" />
                 Saving…
               </span>
             )}
-            <Link href="/app" className="text-[14px] font-bold text-navy hover:underline">
-              Web app
-            </Link>
-            <SignOutButton />
+            <ButtonLink href="/app" variant="ghost" size="sm" icon="home">
+              <span className="hidden sm:inline">Open app</span>
+            </ButtonLink>
+            <SignOutButton className={buttonClass("secondary", "sm")} />
           </div>
         </div>
-        <nav className="max-w-6xl mx-auto px-4 sm:px-6 flex gap-1 overflow-x-auto" aria-label="Admin sections">
-          {(
-            [
-              ["requests", `Requests${counts.newRequests ? ` (${counts.newRequests})` : ""}`],
-              ["accounts", `Accounts${counts.pending ? ` (${counts.pending} pending)` : ""}`],
-              ["invites", "Invites"],
-              ["activity", "Activity"],
-            ] as const
-          ).map(([key, label]) => (
+      </header>
+
+      <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-6 pb-16">
+        <LargeTitle className="mb-5">Web access</LargeTitle>
+        <div role="tablist" aria-label="Admin sections" className="flex gap-1 p-1 rounded-[14px] bg-ra-paper-deep overflow-x-auto mb-6">
+          {tabs.map(([key, label, count]) => (
             <button
               key={key}
               type="button"
+              role="tab"
+              aria-selected={tab === key}
               onClick={() => setTab(key)}
-              aria-current={tab === key ? "page" : undefined}
-              className={`px-4 py-3 text-[14px] font-bold border-b-2 whitespace-nowrap ${
-                tab === key ? "border-accent text-ink" : "border-transparent text-muted hover:text-ink"
+              className={`flex-1 min-w-fit inline-flex items-center justify-center gap-1.5 px-4 h-10 rounded-[11px] text-[14px] font-medium whitespace-nowrap transition-colors ${
+                tab === key ? "bg-ra-card text-ra-ink shadow-[0_1px_2px_rgba(0,18,25,0.08)]" : "text-ra-graphite hover:text-ra-ink"
               }`}
             >
               {label}
+              {count > 0 && (
+                <span className="min-w-5 h-5 px-1.5 rounded-full bg-ra-spark text-[#001219] text-[11.5px] font-semibold inline-flex items-center justify-center ra-num">
+                  {count}
+                </span>
+              )}
             </button>
           ))}
-        </nav>
-      </header>
-
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
+        </div>
         {error && (
-          <p role="alert" className="mb-4 rounded-xl bg-danger/10 text-danger px-4 py-3 text-[14px] font-semibold flex justify-between gap-4">
-            <span>{error}</span>
-            <button type="button" onClick={() => setError(null)} className="underline">
-              Dismiss
-            </button>
-          </p>
+          <Notice tone="danger" className="mb-5">
+            <div className="flex justify-between gap-4">
+              <span>{error}</span>
+              <button type="button" onClick={() => setError(null)} className="font-semibold underline shrink-0">
+                Dismiss
+              </button>
+            </div>
+          </Notice>
         )}
         {newInvite && <InviteResult invite={newInvite} onClose={() => setNewInvite(null)} />}
         {!data ? (
-          <p className="text-muted">Loading…</p>
+          <p className="text-ra-stone text-[15px]">Loading…</p>
         ) : tab === "requests" ? (
           <Requests data={data} busy={busy} act={act} createInvite={createInvite} />
         ) : tab === "accounts" ? (
@@ -228,38 +245,38 @@ function Requests({ data, busy, act, createInvite }: { data: Overview; busy: str
   return (
     <section>
       <div className="flex items-center justify-between mb-4 gap-3">
-        <h2 className="text-xl font-black text-ink">Access requests</h2>
-        <select value={show} onChange={(e) => setShow(e.target.value as "open" | "all")} className="rounded-lg border border-border px-3 py-1.5 text-[14px] bg-white">
+        <h2 className="text-[20px] font-semibold tracking-[-0.3px] text-ra-ink">Access requests</h2>
+        <select value={show} onChange={(e) => setShow(e.target.value as "open" | "all")} className={selectClass}>
           <option value="open">Open</option>
           <option value="all">All</option>
         </select>
       </div>
-      {rows.length === 0 && <p className="text-muted text-[15px]">No requests here.</p>}
+      {rows.length === 0 && <p className="text-ra-stone text-[15px]">No requests here.</p>}
       <div className="grid gap-3">
         {rows.map((r) => {
           const phone = !isEmail(r.contact) ? waNumber(r.contact) : null;
           return (
-            <article key={r.id} className="bg-card border border-border rounded-2xl p-4 sm:p-5">
+            <article key={r.id} className="bg-ra-card border border-ra-line rounded-[18px] p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h3 className="font-black text-ink text-[16px]">
-                    {r.name} · <span className="font-bold">{r.business_name}</span>
-                    {r.business_type && <span className="text-muted font-semibold"> ({r.business_type})</span>}
+                  <h3 className="font-semibold text-ra-ink text-[17px] tracking-[-0.2px]">
+                    {r.name} · <span>{r.business_name}</span>
+                    {r.business_type && <span className="text-ra-stone font-normal"> ({r.business_type})</span>}
                   </h3>
-                  <p className="text-[13px] text-muted mt-0.5">
-                    {fmt(r.created_at)} · wants <strong className="text-ink">{r.wants === "both" ? "Android + web" : r.wants}</strong> ·{" "}
+                  <p className="text-[13px] text-ra-stone mt-0.5">
+                    {fmt(r.created_at)} · wants <strong className="font-medium text-ra-ink">{r.wants === "both" ? "Android + web" : r.wants}</strong> ·{" "}
                     {isEmail(r.contact) ? (
-                      <a className="text-navy font-semibold hover:underline" href={`mailto:${r.contact}`}>{r.contact}</a>
+                      <a className="text-ra-brand-text font-medium hover:opacity-70" href={`mailto:${r.contact}`}>{r.contact}</a>
                     ) : phone ? (
-                      <a className="text-navy font-semibold hover:underline" href={`https://wa.me/${phone}`} target="_blank" rel="noopener noreferrer">{r.contact}</a>
+                      <a className="text-ra-brand-text font-medium hover:opacity-70" href={`https://wa.me/${phone}`} target="_blank" rel="noopener noreferrer">{r.contact}</a>
                     ) : (
                       r.contact
                     )}
                   </p>
                 </div>
-                <Badge value={r.status} />
+                <StatusBadge value={r.status} />
               </div>
-              <p className="text-[14px] text-ink mt-3 whitespace-pre-wrap break-words">{r.reason}</p>
+              <p className="text-[15px] leading-[21px] text-ra-graphite mt-3 whitespace-pre-wrap break-words">{r.reason}</p>
               <div className="flex flex-wrap gap-2 mt-4">
                 {r.wants !== "android" && r.status !== "rejected" && (
                   <button
@@ -323,16 +340,16 @@ function Accounts({ data, busy, act }: { data: Overview; busy: string | null; ac
   return (
     <section>
       <div className="flex flex-wrap items-center justify-between mb-4 gap-3">
-        <h2 className="text-xl font-black text-ink">Accounts</h2>
+        <h2 className="text-[20px] font-semibold tracking-[-0.3px] text-ra-ink">Accounts</h2>
         <div className="flex gap-2 flex-wrap">
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search name, email, business"
             aria-label="Search accounts"
-            className="rounded-lg border border-border px-3 py-1.5 text-[14px] bg-white w-56"
+            className={`${selectClass} w-60`}
           />
-          <select value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)} aria-label="Filter by web access" className="rounded-lg border border-border px-3 py-1.5 text-[14px] bg-white">
+          <select value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)} aria-label="Filter by web access" className={selectClass}>
             <option value="all">All</option>
             <option value="approved">Approved</option>
             <option value="pending">Pending</option>
@@ -340,7 +357,7 @@ function Accounts({ data, busy, act }: { data: Overview; busy: string | null; ac
           </select>
         </div>
       </div>
-      <p className="text-[13px] text-muted mb-4">
+      <p className="text-[13px] text-ra-stone mb-4">
         Web access only. The phone app is not affected by anything on this page. Staff of an approved owner are approved
         automatically unless you decline or revoke them individually.
       </p>
@@ -349,21 +366,21 @@ function Accounts({ data, busy, act }: { data: Overview; busy: string | null; ac
           const inherited = a.effective_status === "approved" && a.own_status !== "approved";
           const self = a.user_id === data.me;
           return (
-            <article key={a.user_id} className="bg-card border border-border rounded-2xl p-4 sm:p-5">
+            <article key={a.user_id} className="bg-ra-card border border-ra-line rounded-[18px] p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <h3 className="font-black text-ink text-[16px] break-words">
+                  <h3 className="font-semibold text-ra-ink text-[17px] tracking-[-0.2px] break-words">
                     {a.full_name || a.email}
-                    {a.is_admin && <span className="ml-2 text-[11px] font-black uppercase text-accent">Admin</span>}
+                    {a.is_admin && <span className="ml-2 align-middle"><Badge tone="brand">Admin</Badge></span>}
                   </h3>
-                  <p className="text-[13px] text-muted break-all">{a.email}{a.phone ? ` · ${a.phone}` : ""}</p>
-                  <p className="text-[13px] text-muted">
+                  <p className="text-[13px] text-ra-stone break-all">{a.email}{a.phone ? ` · ${a.phone}` : ""}</p>
+                  <p className="text-[13px] text-ra-stone">
                     {a.business_name ? `${a.business_name} · ${a.role}` : "No business yet"}
                     {!a.email_confirmed && " · email not confirmed"}
                   </p>
                 </div>
                 <div className="text-right">
-                  <Badge value={a.effective_status} label={inherited ? "approved via owner" : undefined} />
+                  <StatusBadge value={a.effective_status} label={inherited ? "approved via owner" : undefined} />
                 </div>
               </div>
               <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 mt-3 text-[13px]">
@@ -406,7 +423,7 @@ function Accounts({ data, busy, act }: { data: Overview; busy: string | null; ac
             </article>
           );
         })}
-        {rows.length === 0 && <p className="text-muted">No accounts match.</p>}
+        {rows.length === 0 && <p className="text-ra-stone">No accounts match.</p>}
       </div>
     </section>
   );
@@ -415,8 +432,8 @@ function Accounts({ data, busy, act }: { data: Overview; busy: string | null; ac
 function Info({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-muted text-[11px] font-bold uppercase tracking-wide">{label}</dt>
-      <dd className="text-ink font-semibold">{value}</dd>
+      <dt className="text-ra-stone text-[11.5px] font-medium uppercase tracking-[0.6px]">{label}</dt>
+      <dd className="text-ra-ink font-medium ra-num mt-0.5">{value}</dd>
     </div>
   );
 }
@@ -424,9 +441,9 @@ function Info({ label, value }: { label: string; value: string }) {
 function Invites({ data, busy, act, createInvite }: { data: Overview; busy: string | null; act: Act; createInvite: CreateInvite }) {
   return (
     <section>
-      <h2 className="text-xl font-black text-ink mb-4">Invites</h2>
+      <h2 className="text-[20px] font-semibold tracking-[-0.3px] text-ra-ink mb-4">Invites</h2>
       <form
-        className="bg-card border border-border rounded-2xl p-4 sm:p-5 mb-6 grid sm:grid-cols-[1fr_1fr_110px_auto] gap-3 items-end"
+        className="bg-ra-card border border-ra-line rounded-[18px] p-4 sm:p-5 mb-6 grid sm:grid-cols-[1fr_1fr_130px_auto] gap-3 items-end"
         onSubmit={async (e) => {
           e.preventDefault();
           const form = e.currentTarget;
@@ -435,37 +452,37 @@ function Invites({ data, busy, act, createInvite }: { data: Overview; busy: stri
           form.reset();
         }}
       >
-        <label className="text-[13px] font-bold text-ink">
+        <label className="text-[13.5px] font-medium text-ra-graphite">
           Email (optional)
-          <input name="email" type="email" className="mt-1 w-full rounded-lg border border-border px-3 py-2 font-normal" placeholder="Only this email can use it" />
+          <input name="email" type="email" className={`${inputClass} mt-[7px]`} placeholder="Only this email can use it" />
         </label>
-        <label className="text-[13px] font-bold text-ink">
+        <label className="text-[13.5px] font-medium text-ra-graphite">
           Note
-          <input name="note" maxLength={300} className="mt-1 w-full rounded-lg border border-border px-3 py-2 font-normal" placeholder="Who it's for" />
+          <input name="note" maxLength={300} className={`${inputClass} mt-[7px]`} placeholder="Who it's for" />
         </label>
-        <label className="text-[13px] font-bold text-ink">
+        <label className="text-[13.5px] font-medium text-ra-graphite">
           Valid for
-          <select name="days" defaultValue="7" className="mt-1 w-full rounded-lg border border-border px-3 py-2 font-normal bg-white">
+          <select name="days" defaultValue="7" className={`${inputClass} mt-[7px]`}>
             <option value="1">1 day</option>
             <option value="7">7 days</option>
             <option value="30">30 days</option>
           </select>
         </label>
-        <button type="submit" className={`${btnPrimary} py-2.5`} disabled={busy !== null}>
+        <button type="submit" className={buttonClass("primary", "md")} disabled={busy !== null}>
           Create invite
         </button>
       </form>
       <div className="grid gap-3">
         {data.invites.map((i) => (
-          <article key={i.id} className="bg-card border border-border rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <article key={i.id} className="bg-ra-card border border-ra-line rounded-[18px] p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
-              <p className="font-bold text-ink break-all">{i.email ?? "Any email"}{i.note ? <span className="text-muted font-semibold"> · {i.note}</span> : null}</p>
-              <p className="text-[13px] text-muted">
+              <p className="font-semibold text-ra-ink break-all">{i.email ?? "Any email"}{i.note ? <span className="text-ra-stone font-normal"> · {i.note}</span> : null}</p>
+              <p className="text-[13px] text-ra-stone">
                 Created {fmt(i.created_at)} · {i.state === "used" ? `used ${fmt(i.used_at)} by ${i.used_by_email ?? "deleted account"}` : `expires ${fmt(i.expires_at)}`}
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <Badge value={i.state} />
+              <StatusBadge value={i.state} />
               {(i.state === "active" || i.state === "expired") && (
                 <button
                   type="button"
@@ -488,7 +505,7 @@ function Invites({ data, busy, act, createInvite }: { data: Overview; busy: stri
             </div>
           </article>
         ))}
-        {data.invites.length === 0 && <p className="text-muted">No invites yet.</p>}
+        {data.invites.length === 0 && <p className="text-ra-stone">No invites yet.</p>}
       </div>
     </section>
   );
@@ -498,40 +515,45 @@ function InviteResult({ invite, onClose }: { invite: NewInvite; onClose: () => v
   const [copied, setCopied] = useState(false);
   const message = `Hi${invite.name ? ` ${invite.name}` : ""}, here is your invite to the Record Am web app. Open this link and create your account (or sign in with your phone-app account and enter the code): ${invite.link}\n\nInvite code: ${invite.code}\n\n— ${OWNER_NAME}`;
   return (
-    <div role="dialog" aria-label="New invite" className="mb-6 bg-dark text-white rounded-2xl p-5">
+    <div role="dialog" aria-label="New invite" className="mb-6 bg-ra-hero text-white rounded-[22px] p-5 sm:p-6">
       <div className="flex justify-between gap-4">
-        <h2 className="font-black text-lg">Invite created</h2>
-        <button type="button" onClick={onClose} className="text-white/70 hover:text-white text-[14px] font-bold">
-          Close
+        <div>
+          <h2 className="text-[20px] font-semibold tracking-[-0.3px]">Invite created</h2>
+          <p className="text-[13.5px] text-white/70 mt-1">Send it now. For safety the code is shown only once.</p>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Close" className="w-9 h-9 inline-flex items-center justify-center rounded-[10px] text-white/70 hover:text-white hover:bg-white/10">
+          <Icon name="x" size={20} />
         </button>
       </div>
-      <p className="text-[13px] text-white/70 mt-1">Send it now. For safety the code is shown only once.</p>
-      <p className="font-mono text-[20px] tracking-wider mt-3 select-all">{invite.code}</p>
-      <p className="font-mono text-[13px] break-all text-white/80 select-all">{invite.link}</p>
-      <div className="flex flex-wrap gap-2 mt-4">
+      <p className="font-mono text-[22px] tracking-wider mt-4 select-all ra-num">{invite.code}</p>
+      <p className="font-mono text-[12.5px] break-all text-white/70 select-all mt-1">{invite.link}</p>
+      <div className="flex flex-wrap gap-2 mt-5">
         <button
           type="button"
-          className="px-3 py-2 rounded-lg bg-white text-dark text-[13px] font-bold"
+          className="inline-flex items-center gap-1.5 min-h-[38px] px-[14px] rounded-[11px] bg-white text-[#001219] text-[14px] font-semibold active:scale-[0.97] transition-transform"
           onClick={async () => {
             await navigator.clipboard.writeText(message);
             setCopied(true);
           }}
         >
+          <Icon name={copied ? "check" : "copy"} size={16} />
           {copied ? "Copied" : "Copy message"}
         </button>
         <a
-          className="px-3 py-2 rounded-lg bg-[#25D366] text-white text-[13px] font-bold"
+          className="inline-flex items-center gap-1.5 min-h-[38px] px-[14px] rounded-[11px] bg-white/12 border border-white/15 text-white text-[14px] font-semibold"
           href={`https://wa.me/${invite.phone ?? ""}?text=${encodeURIComponent(message)}`}
           target="_blank"
           rel="noopener noreferrer"
         >
-          Send on WhatsApp
+          <Icon name="phone" size={16} />
+          WhatsApp
         </a>
         <a
-          className="px-3 py-2 rounded-lg bg-white/15 text-white text-[13px] font-bold"
+          className="inline-flex items-center gap-1.5 min-h-[38px] px-[14px] rounded-[11px] bg-white/12 border border-white/15 text-white text-[14px] font-semibold"
           href={`mailto:${invite.email ?? ""}?subject=${encodeURIComponent("Your Record Am invite")}&body=${encodeURIComponent(message)}`}
         >
-          Send by email
+          <Icon name="mail" size={16} />
+          Email
         </a>
       </div>
     </div>
@@ -556,21 +578,21 @@ const ACTION_LABELS: Record<string, string> = {
 function Activity({ events }: { events: Event[] }) {
   return (
     <section>
-      <h2 className="text-xl font-black text-ink mb-4">Activity</h2>
-      <ol className="bg-card border border-border rounded-2xl divide-y divide-border">
+      <h2 className="text-[20px] font-semibold tracking-[-0.3px] text-ra-ink mb-4">Activity</h2>
+      <ol className="bg-ra-card border border-ra-line rounded-[18px] divide-y divide-ra-line">
         {events.map((e) => (
-          <li key={e.id} className="px-4 py-3 text-[14px] flex flex-wrap justify-between gap-2">
-            <span className="text-ink">
-              <strong>{ACTION_LABELS[e.action] ?? e.action}</strong>
+          <li key={e.id} className="px-4 py-3.5 text-[14.5px] flex flex-wrap justify-between gap-2">
+            <span className="text-ra-ink">
+              <strong className="font-semibold">{ACTION_LABELS[e.action] ?? e.action}</strong>
               {e.user_email ? ` · ${e.user_email}` : ""}
-              {e.detail ? <span className="text-muted"> · {e.detail}</span> : null}
+              {e.detail ? <span className="text-ra-stone"> · {e.detail}</span> : null}
             </span>
-            <span className="text-muted text-[13px]">
+            <span className="text-ra-stone text-[13px]">
               {e.actor_email ?? "—"} · {fmt(e.created_at)}
             </span>
           </li>
         ))}
-        {events.length === 0 && <li className="px-4 py-3 text-muted">Nothing yet.</li>}
+        {events.length === 0 && <li className="px-4 py-3 text-ra-stone">Nothing yet.</li>}
       </ol>
     </section>
   );

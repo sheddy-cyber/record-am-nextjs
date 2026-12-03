@@ -3,25 +3,20 @@
 import { useState } from "react";
 import { api } from "@/lib/client/api";
 import { passwordProblem } from "@/lib/authRules";
-import { Field, Notice, SubmitButton, fieldClass } from "@/components/auth/FormBits";
+import { Button, Field, Notice, PasswordInput, TextInput } from "@/components/ra/ui";
+import PasswordStrength from "@/components/auth/PasswordStrength";
 
 export default function SignupForm({ invite }: { invite: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [password, setPassword] = useState("");
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    const password = String(form.get("password") ?? "");
     const problem = passwordProblem(password);
-    if (problem) {
-      setError(problem);
-      return;
-    }
-    if (password !== form.get("confirm")) {
-      setError("The two passwords don't match.");
-      return;
-    }
+    if (problem) return setError(problem);
+    if (password !== form.get("confirm")) return setError("The two passwords don't match.");
     setBusy(true);
     setError(null);
     const res = await api<{ next: string; inviteMessage?: string }>("/api/auth/signup", {
@@ -44,24 +39,37 @@ export default function SignupForm({ invite }: { invite: string }) {
 
   return (
     <form onSubmit={onSubmit}>
-      {error && <Notice kind="error">{error}</Notice>}
+      {error && (
+        <Notice tone="danger" className="mb-5">
+          {error}
+        </Notice>
+      )}
       <Field id="fullName" label="Full name">
-        <input id="fullName" name="fullName" required maxLength={100} autoComplete="name" className={fieldClass} />
+        <TextInput id="fullName" name="fullName" required maxLength={100} autoComplete="name" placeholder="Your name" />
       </Field>
       <Field id="phone" label="Phone number (optional)">
-        <input id="phone" name="phone" type="tel" maxLength={30} autoComplete="tel" className={fieldClass} />
+        <TextInput id="phone" name="phone" type="tel" maxLength={30} autoComplete="tel" placeholder="0803 000 0000" />
       </Field>
       <Field id="email" label="Email">
-        <input id="email" name="email" type="email" required autoComplete="email" className={fieldClass} />
+        <TextInput id="email" name="email" type="email" required autoComplete="email" placeholder="you@example.com" />
       </Field>
       <Field id="password" label="Password" hint="At least 8 characters, with letters and a number or symbol.">
-        <input id="password" name="password" type="password" required minLength={8} autoComplete="new-password" className={fieldClass} />
+        <PasswordInput
+          id="password"
+          name="password"
+          required
+          minLength={8}
+          autoComplete="new-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
       </Field>
+      <PasswordStrength password={password} />
       <Field id="confirm" label="Confirm password">
-        <input id="confirm" name="confirm" type="password" required minLength={8} autoComplete="new-password" className={fieldClass} />
+        <PasswordInput id="confirm" name="confirm" required minLength={8} autoComplete="new-password" />
       </Field>
       <Field id="invite" label="Invite code (if you have one)">
-        <input
+        <TextInput
           id="invite"
           name="invite"
           defaultValue={invite}
@@ -69,13 +77,15 @@ export default function SignupForm({ invite }: { invite: string }) {
           autoComplete="off"
           spellCheck={false}
           placeholder="XXXX-XXXX-XXXX-XXXX"
-          className={`${fieldClass} font-mono uppercase tracking-wider`}
+          className="font-mono uppercase tracking-wider"
         />
       </Field>
-      <p className="text-[12px] text-muted mb-5 leading-relaxed">
+      <p className="text-[13px] leading-[18px] text-ra-stone mb-6">
         This is the same account as the Record Am phone app. We&apos;ll email you a 6-digit code to confirm your address.
       </p>
-      <SubmitButton busy={busy}>Create account</SubmitButton>
+      <Button type="submit" size="lg" full loading={busy}>
+        Create account
+      </Button>
     </form>
   );
 }

@@ -5,10 +5,12 @@ import Calculator from "@/components/Calculator";
 import FAQ from "@/components/FAQ";
 import RequestAccess from "@/components/RequestAccess";
 import Footer from "@/components/Footer";
+import SmoothScroll from "@/components/SmoothScroll";
 
 export default function Home() {
   return (
     <>
+      <SmoothScroll />
       <Navbar />
       <main>
         <Hero />

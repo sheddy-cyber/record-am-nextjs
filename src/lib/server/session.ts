@@ -8,6 +8,7 @@ export type AccessStatus = "approved" | "pending" | "rejected" | "revoked";
 export interface SessionUser {
   id: string;
   email: string;
+  fullName: string;
   /** 'aal2' once the person has passed a two-factor check in this session. */
   aal: "aal1" | "aal2";
 }
@@ -17,8 +18,9 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   const supabase = await supabaseForRequest();
   const { data, error } = await supabase.auth.getClaims();
   if (error || !data?.claims?.sub) return null;
-  const claims = data.claims as { sub: string; email?: string; aal?: string };
-  return { id: claims.sub, email: claims.email ?? "", aal: claims.aal === "aal2" ? "aal2" : "aal1" };
+  const claims = data.claims as { sub: string; email?: string; aal?: string; user_metadata?: { full_name?: unknown } };
+  const fullName = typeof claims.user_metadata?.full_name === "string" ? claims.user_metadata.full_name.trim() : "";
+  return { id: claims.sub, email: claims.email ?? "", fullName, aal: claims.aal === "aal2" ? "aal2" : "aal1" };
 }
 
 /** Web access for an account, checked in the database on every call (never cached). */
