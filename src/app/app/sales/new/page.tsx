@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { editCopyKey } from "@/components/app/SaleActions";
 import { useBusiness } from "@/components/app/Business";
 import { CustomerFields, MoneyInput, Segmented } from "@/components/app/fields";
 import { LoadError } from "@/components/app/records";
@@ -10,11 +12,12 @@ import { Button, ButtonLink, Field, Notice, inputClass } from "@/components/ra/u
 import { dbMessage } from "@/lib/client/db";
 import { count, naira, parseAmount } from "@/lib/format";
 import { branchStock, fetchCustomers } from "@/lib/data/queries";
-import { buildSale, submitBatch } from "@/lib/data/save";
+import { buildSale, buildSaleEdit, submitBatch } from "@/lib/data/save";
+import { loadSaleToEdit, type SaleToEdit } from "@/lib/data/saleEdit";
 import { useLoader } from "@/lib/data/useLoader";
 import { SALE_PAYMENT_METHODS } from "@/lib/shared/constants";
-import { getSaleUnitOption, getSaleUnitOptions, usesCustomBundleSize } from "@/lib/shared/records";
-import type { CartItem, PaymentMethod, Product } from "@/lib/shared/types";
+import { cleanSaleNotes, getPaymentBreakdown, getSaleUnitOption, getSaleUnitOptions, usesCustomBundleSize } from "@/lib/shared/records";
+import type { CartItem, PaymentMethod, Product, RevenueActivity } from "@/lib/shared/types";
 
 const round = (n: number) => Number(n.toFixed(2));
 
@@ -67,6 +70,73 @@ export default function NewSalePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ number: string; total: number; owed: number; queued: boolean } | null>(null);
+  const router = useRouter();
+
+  // Edit mode (/app/sales/new?edit=<sale id>), as the phone's record-sale screen.
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<SaleToEdit | null>(null);
+  const [editProblem, setEditProblem] = useState<string | null>(null);
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("edit");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (id) setEditId(id);
+  }, []);
+  const productsReady = !b.productsLoading;
+  useEffect(() => {
+    if (!editId || !productsReady || editing) return;
+    let copy: RevenueActivity | null = null;
+    try {
+      copy = JSON.parse(sessionStorage.getItem(editCopyKey(editId)) ?? "null");
+    } catch {
+      copy = null;
+    }
+    let alive = true;
+    loadSaleToEdit(editId, b.includeCosts, copy)
+      .then((found) => {
+        if (!alive) return;
+        const s = found.sale;
+        if (s.payment_status === "forgiven") return setEditProblem("This sale's debt was forgiven, so it can't be changed.");
+        const next: Line[] = [];
+        for (const item of s.items ?? []) {
+          const product = b.products.find((p) => p.id === item.product_id);
+          if (!product) return setEditProblem("A product in this sale has been deleted, so the sale can't be changed here.");
+          const qty = Number(item.quantity) || 1;
+          next.push({
+            key: crypto.randomUUID(),
+            product,
+            quantity: String(qty),
+            unit: product.unit,
+            unitPrice: String(item.unit_price ?? round(Number(item.total_price ?? 0) / qty)),
+            bundleSize: "1",
+          });
+        }
+        if (next.length === 0) return setEditProblem("This sale's items couldn't be loaded.");
+        setLines(next);
+        setDiscount(Number(s.discount_amount ?? 0) > 0 ? String(s.discount_amount) : "");
+        setMethod(s.payment_method ?? "cash");
+        if (s.payment_method === "mixed") {
+          const split = getPaymentBreakdown(s);
+          setCash(split.cash > 0 ? String(split.cash) : "");
+          setTransfer(split.transfer > 0 ? String(split.transfer) : "");
+        }
+        setPaid(Number(s.amount_paid ?? 0) >= Number(s.total_amount) ? "" : String(s.amount_paid ?? 0));
+        setCustomerName(s.customer_name && s.customer_name !== "Walk-in Customer" ? s.customer_name : "");
+        setCustomerPhone(s.customer_phone ?? "");
+        setNotes(cleanSaleNotes(s.notes));
+        setEditing(found);
+      })
+      .catch((err) => alive && setEditProblem(dbMessage(err as { message?: string }, "This sale couldn't be loaded.")));
+    return () => {
+      alive = false;
+    };
+  }, [editId, productsReady, editing, b.products, b.includeCosts]);
+  const paidSince = editing?.paidSince ?? 0;
+  /** Stock this sale holds now, which an edit hands back first. */
+  const heldBySale = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const i of editing?.sale.items ?? []) if (i.product_id) m.set(i.product_id, (m.get(i.product_id) ?? 0) + Number(i.quantity));
+    return m;
+  }, [editing]);
 
   const sellable = useMemo(() => b.products.filter((p) => p.is_active), [b.products]);
   const results = useMemo(() => {
@@ -84,12 +154,12 @@ export default function NewSalePage() {
   const received = method === "mixed" ? parseAmount(cash) + parseAmount(transfer) : paid.trim() === "" ? total : parseAmount(paid);
   const amountPaid = round(Math.min(total, received));
   const change = round(Math.max(0, received - total));
-  const owed = round(Math.max(0, total - amountPaid));
-  const status = owed <= 0 ? "paid" : amountPaid > 0 ? "partial" : "credit";
+  const owed = round(Math.max(0, total - amountPaid - paidSince));
+  const status = owed <= 0 ? "paid" : amountPaid + paidSince > 0 ? "partial" : "credit";
 
   const add = (product: Product) => {
     setError(null);
-    if (!product.is_service && branchStock(product, b.branch.id) <= 0) {
+    if (!product.is_service && branchStock(product, b.branch.id) + (heldBySale.get(product.id) ?? 0) <= 0) {
       setError(`${product.name} is out of stock.`);
       return;
     }
@@ -110,7 +180,7 @@ export default function NewSalePage() {
     }
     for (const [id, qty] of need) {
       const product = b.products.find((p) => p.id === id)!;
-      const available = branchStock(product, b.branch.id);
+      const available = branchStock(product, b.branch.id) + (heldBySale.get(id) ?? 0);
       if (qty > available + 1e-9) return `Not enough stock: ${product.name} has ${count(available)} ${product.unit} available.`;
     }
     return null;
@@ -124,6 +194,44 @@ export default function NewSalePage() {
     if (problem) return setError(problem);
     if (owed > 0 && !customerName.trim()) return setError("Add the customer's name so the amount owed is recorded against them.");
     setBusy(true);
+    if (editing) {
+      try {
+        await submitBatch(
+          buildSaleEdit({
+            original: editing.sale,
+            paidSince,
+            businessId: b.business.id,
+            branchId: b.branch.id,
+            userId: b.userId,
+            cart,
+            customerName,
+            customerPhone,
+            customers: customers.data ?? [],
+            paymentMethod: method,
+            cashAmount: method === "mixed" ? parseAmount(cash) : undefined,
+            transferAmount: method === "mixed" ? parseAmount(transfer) : undefined,
+            notes: notes.trim() || undefined,
+            subtotal,
+            discountAmount,
+            totalAmount: total,
+            amountPaid,
+            amountOwed: owed,
+          }),
+          { userId: b.userId, businessId: b.business.id, branchId: b.branch.id },
+        );
+        try {
+          sessionStorage.removeItem(editCopyKey(editing.sale.sale_id ?? editing.sale.id));
+        } catch {
+          /* ignore */
+        }
+        void b.reloadProducts();
+        router.push("/app/sales");
+      } catch (err) {
+        setError(dbMessage(err as { message?: string }, "The changes couldn't be saved. Nothing was changed; try again."));
+        setBusy(false);
+      }
+      return;
+    }
     try {
       const batch = buildSale({
         businessId: b.business.id,
@@ -181,7 +289,7 @@ export default function NewSalePage() {
         </p>
         {done.queued ? (
           <p className="text-[14px] text-ra-amber-text mt-2 inline-flex items-center gap-1.5">
-            <Icon name="wifi-off" size={15} /> Saved on this device. It will sync automatically when you&apos;re back online.
+            <Icon name="wifi-off" size={15} />{" "}Saved on this device. It will sync automatically when you&apos;re back online.
           </p>
         ) : (
           <p className="text-[14px] text-ra-stone mt-1">It shows on the phone app for this business too.</p>
@@ -204,8 +312,27 @@ export default function NewSalePage() {
         <Link href="/app/sales" aria-label="Back to sales" className="w-10 h-10 -ml-2 inline-flex items-center justify-center rounded-[12px] hover:bg-ra-wash">
           <Icon name="arrow-left" size={22} />
         </Link>
-        <h1 className="text-[28px] lg:text-[32px] font-semibold tracking-[-0.9px]">Record sale</h1>
+        <div>
+          <h1 className="text-[28px] lg:text-[32px] font-semibold tracking-[-0.9px]">{editId ? "Edit sale" : "Record sale"}</h1>
+          {editing ? <p className="text-[14px] text-ra-stone">Changing {editing.sale.reference}</p> : null}
+        </div>
       </div>
+      {editId && editProblem ? (
+        <div className="max-w-[520px]">
+          <Notice tone="danger">{editProblem}</Notice>
+          <ButtonLink href="/app/sales" variant="secondary" className="mt-4">
+            Back to sales
+          </ButtonLink>
+        </div>
+      ) : editId && !editing ? (
+        <p className="text-[15px] text-ra-stone">Loading the sale…</p>
+      ) : (
+        <>
+      {editing?.fromDevice ? (
+        <div className="mb-4 max-w-[720px]">
+          <Notice tone="warning">You&apos;re offline, so this is the copy on this device. The change is sent when you&apos;re back online, and stock and balances are worked out then.</Notice>
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_420px] gap-6 items-start pb-24 xl:pb-0">
         {/* Products */}
@@ -349,6 +476,11 @@ export default function NewSalePage() {
                 <MoneyInput id="paid" value={paid} onChange={setPaid} placeholder={String(total)} />
               </Field>
             )}
+            {paidSince > 0 && (
+              <Notice tone="info">
+                {naira(paidSince)}{" "}has been paid on this sale&apos;s debt since it was made. That still counts towards it.
+              </Notice>
+            )}
             {change > 0 && <Notice tone="success">Give change of {naira(change)}.</Notice>}
             {owed > 0 && (
               <Notice tone="warning">
@@ -364,7 +496,7 @@ export default function NewSalePage() {
               onPhone={setCustomerPhone}
               required={owed > 0}
             />
-            {owed > 0 && (
+            {owed > 0 && !editId && (
               <Field id="due" label="Pay back by (optional)" className="mb-0">
                 <input id="due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputClass} />
               </Field>
@@ -375,7 +507,7 @@ export default function NewSalePage() {
 
             {error && <Notice tone="danger">{error}</Notice>}
             <Button size="lg" full loading={busy} disabled={lines.length === 0} onClick={save}>
-              Save sale · {naira(total)}
+              {editId ? "Save changes" : "Save sale"} · {naira(total)}
             </Button>
           </div>
         </section>
@@ -392,6 +524,8 @@ export default function NewSalePage() {
           </span>
           <span className="text-[16px] font-semibold ra-num">{naira(total)} · Checkout</span>
         </a>
+      )}
+        </>
       )}
     </>
   );

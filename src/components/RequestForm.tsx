@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 type Status = { kind: "idle" } | { kind: "sending" } | { kind: "sent" } | { kind: "error"; message: string };
 
 const inputClass =
-  "w-full rounded-xl border border-border bg-white px-4 py-3 text-[15px] text-ink placeholder:text-muted/70 outline-none focus:border-accent focus:ring-2 focus:ring-accent/25 transition";
+  "w-full min-h-12 rounded-[14px] border border-ra-line bg-ra-paper px-4 py-3 text-[16px] text-ra-ink placeholder:text-ra-pebble outline-none focus:border-ra-brand focus:ring-2 focus:ring-ra-brand/20 transition";
 
 export default function RequestForm() {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
@@ -43,14 +43,14 @@ export default function RequestForm() {
 
   if (status.kind === "sent") {
     return (
-      <div role="status" className="max-w-3xl mx-auto bg-white text-ink rounded-3xl p-8 sm:p-10 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.35)] text-center">
-        <div className="w-12 h-12 rounded-full bg-success/15 text-success flex items-center justify-center mx-auto mb-4">
+      <div role="status" className="rounded-[24px] bg-ra-card border border-ra-line p-8 sm:p-10 text-center">
+        <div className="w-12 h-12 rounded-full bg-ra-green-tint text-ra-green-text flex items-center justify-center mx-auto mb-4">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <polyline points="20 6 9 17 4 12" />
           </svg>
         </div>
-        <h3 className="text-2xl font-black tracking-tight mb-2">Request received</h3>
-        <p className="text-muted text-[15px] leading-relaxed">
+        <h3 className="text-[24px] font-semibold tracking-[-0.6px] mb-2">Request received</h3>
+        <p className="text-ra-graphite text-[15.5px] leading-relaxed">
           Thank you. I review every request personally and will contact you on the phone number or email you gave.
         </p>
       </div>
@@ -62,10 +62,10 @@ export default function RequestForm() {
   return (
     <form
       onSubmit={onSubmit}
-      className="relative max-w-3xl mx-auto bg-white text-ink rounded-3xl p-6 sm:p-10 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.35)]"
+      className="relative rounded-[24px] bg-ra-card border border-ra-line p-6 sm:p-8"
     >
-      <h3 className="text-2xl sm:text-[28px] font-black tracking-tight mb-1">Request access here</h3>
-      <p className="text-muted text-[14px] mb-7">It takes under a minute. Fields marked * are required.</p>
+      <h3 className="text-[22px] sm:text-[24px] font-semibold tracking-[-0.6px] mb-1">Tell me about your shop</h3>
+      <p className="text-ra-stone text-[14px] mb-7">It takes under a minute. Fields marked * are required.</p>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="Your name *" htmlFor="ra-name">
@@ -83,7 +83,7 @@ export default function RequestForm() {
       </div>
 
       <fieldset className="mt-5">
-        <legend className="text-[13px] font-bold text-ink mb-2">What would you like? *</legend>
+        <legend className="text-[13.5px] font-medium text-ra-graphite mb-2">What would you like? *</legend>
         <div className="flex flex-wrap gap-2.5">
           {[
             ["android", "Android app"],
@@ -92,9 +92,9 @@ export default function RequestForm() {
           ].map(([value, label], i) => (
             <label
               key={value}
-              className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2.5 text-[14px] font-semibold cursor-pointer has-[:checked]:border-accent has-[:checked]:bg-accent-light"
+              className="inline-flex items-center gap-2 rounded-[12px] border border-ra-line px-4 py-2.5 text-[14.5px] font-medium cursor-pointer has-[:checked]:border-ra-brand has-[:checked]:bg-ra-brand-tint"
             >
-              <input type="radio" name="wants" value={value} required defaultChecked={i === 0} className="accent-[#ff6b35]" />
+              <input type="radio" name="wants" value={value} required defaultChecked={i === 0} className="accent-[#005f73]" />
               {label}
             </label>
           ))}
@@ -111,14 +111,14 @@ export default function RequestForm() {
         <input id="ra-website" name="website" type="text" tabIndex={-1} autoComplete="off" />
       </div>
 
-      <p className="mt-5 text-[12px] leading-relaxed text-muted">
-        <strong className="text-ink">Privacy:</strong> I only use these details to review your request and contact you
+      <p className="mt-5 text-[13px] leading-relaxed text-ra-stone">
+        <strong className="text-ra-ink font-semibold">Privacy:</strong> I only use these details to review your request and contact you
         about Record Am. They are not shared or sold, and I delete them if your request is declined. Ask me on WhatsApp
         or email at any time to have them removed.
       </p>
 
       {status.kind === "error" && (
-        <p role="alert" className="mt-4 rounded-xl bg-danger/10 text-danger text-[14px] font-semibold px-4 py-3">
+        <p role="alert" className="mt-4 rounded-[14px] bg-ra-red-tint text-ra-red-text text-[14px] font-medium px-4 py-3">
           {status.message}
         </p>
       )}
@@ -126,7 +126,7 @@ export default function RequestForm() {
       <button
         type="submit"
         disabled={sending}
-        className="mt-6 w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-accent hover:bg-accent-deep disabled:opacity-60 text-white px-8 py-4 rounded-2xl text-[16px] font-black transition-all shadow-[0_6px_20px_rgba(255,107,53,0.35)]"
+        className="mt-6 w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[54px] px-7 rounded-2xl bg-ra-ink text-ra-on-ink text-[16.5px] font-semibold hover:opacity-90 active:scale-[0.97] disabled:opacity-50 transition"
       >
         {sending ? "Sending…" : "Send request"}
       </button>
@@ -149,11 +149,11 @@ function Field({
 }) {
   return (
     <div className={`block ${className}`}>
-      <label htmlFor={htmlFor} className="block text-[13px] font-bold text-ink mb-1.5">
+      <label htmlFor={htmlFor} className="block text-[13.5px] font-medium text-ra-graphite mb-1.5 ml-0.5">
         {label}
       </label>
       {children}
-      {hint && <span className="block text-[12px] text-muted mt-1">{hint}</span>}
+      {hint && <span className="block text-[12.5px] text-ra-stone mt-1 ml-0.5">{hint}</span>}
     </div>
   );
 }

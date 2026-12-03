@@ -73,7 +73,8 @@ export function SavedOfflineToast() {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onSaved = (e: Event) => {
-      if (window.location.pathname === "/app/sales/new") return;
+      // The sale screen says it itself (an edit returns to the list, so it gets the note).
+      if (window.location.pathname === "/app/sales/new" && !window.location.search.includes("edit=")) return;
       setText(String((e as CustomEvent).detail ?? "Saved"));
       clearTimeout(timer);
       timer = setTimeout(() => setText(null), 5000);
@@ -92,7 +93,7 @@ export function SavedOfflineToast() {
     >
       <Icon name="check" size={18} className="mt-px shrink-0" />
       <span>
-        <strong className="font-semibold">{text} on this device.</strong> It will sync when you&apos;re back online.
+        <strong className="font-semibold">{text} on this device.</strong>{" "}It will sync when you&apos;re back online.
       </span>
     </div>
   );
