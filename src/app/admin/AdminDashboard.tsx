@@ -158,6 +158,11 @@ export default function AdminDashboard({ email }: { email: string }) {
             <span className="hidden sm:inline text-[13px] text-muted truncate">{email}</span>
           </div>
           <div className="flex items-center gap-4">
+            {busy && (
+              <span role="status" className="text-[13px] font-bold text-accent animate-pulse">
+                Saving…
+              </span>
+            )}
             <Link href="/app" className="text-[14px] font-bold text-navy hover:underline">
               Web app
             </Link>
@@ -533,6 +538,21 @@ function InviteResult({ invite, onClose }: { invite: NewInvite; onClose: () => v
   );
 }
 
+const ACTION_LABELS: Record<string, string> = {
+  "set_access:approved": "Approved web access",
+  "set_access:rejected": "Declined web access",
+  "set_access:revoked": "Revoked web access",
+  "set_access:pending": "Set web access to pending",
+  "request:new": "Reopened a request",
+  "request:contacted": "Marked a request contacted",
+  "request:approved": "Marked a request approved",
+  "request:rejected": "Declined a request",
+  "request:deleted": "Deleted a request",
+  "invite:create": "Created an invite",
+  "invite:cancel": "Cancelled an invite",
+  "invite:redeem": "Used an invite",
+};
+
 function Activity({ events }: { events: Event[] }) {
   return (
     <section>
@@ -541,7 +561,7 @@ function Activity({ events }: { events: Event[] }) {
         {events.map((e) => (
           <li key={e.id} className="px-4 py-3 text-[14px] flex flex-wrap justify-between gap-2">
             <span className="text-ink">
-              <strong>{e.action.replace(":", " → ")}</strong>
+              <strong>{ACTION_LABELS[e.action] ?? e.action}</strong>
               {e.user_email ? ` · ${e.user_email}` : ""}
               {e.detail ? <span className="text-muted"> · {e.detail}</span> : null}
             </span>

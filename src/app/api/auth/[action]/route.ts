@@ -208,7 +208,12 @@ export async function POST(request: Request, ctx: RouteContext<"/api/auth/[actio
         }
         if (!factorId) return apiError(400, "no_factor", "Set up two-factor sign-in first.");
         const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId, code });
-        if (error) return apiError(400, "bad_code", friendlyAuthError(error));
+        if (error) {
+          const limited = friendlyAuthError(error).startsWith("Too many");
+          return limited
+            ? tooMany()
+            : apiError(400, "bad_code", "That code is wrong. Enter the newest 6-digit code from your authenticator app.");
+        }
         return ok({ next: "/admin" });
       }
 
