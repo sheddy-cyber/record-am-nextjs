@@ -261,7 +261,7 @@ function ConnectionBanner({ online }: { online: boolean }) {
         <p className="mx-auto max-w-[1120px] px-5 sm:px-8 lg:px-12 py-2.5 pt-[max(10px,env(safe-area-inset-top))] flex items-center gap-2 text-[14px]">
           <Icon name="wifi-off" size={17} />
           <span>
-            <strong className="font-semibold">You&apos;re offline.</strong> You can keep recording; it syncs when you&apos;re back.
+            <strong className="font-semibold">You&apos;re offline.</strong>{" "}You can keep recording; it syncs when you&apos;re back.
           </span>
         </p>
       </div>

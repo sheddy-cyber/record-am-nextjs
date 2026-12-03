@@ -18,6 +18,9 @@ const KIND: Record<string, string> = {
   repayment: "Debt payment",
   product: "New product",
   restock: "Restock",
+  sale_edit: "Sale change",
+  sale_delete: "Sale deleted",
+  repayment_delete: "Payment deleted",
 };
 
 function amountOf(item: OutboxItem): number | null {
@@ -63,7 +66,7 @@ export default function SyncPage() {
       <div className="flex flex-col gap-6 max-w-[720px]">
         {!online && waiting > 0 ? (
           <p className="rounded-[14px] bg-ra-amber-tint text-ra-amber-text p-3 text-[14px] flex items-center gap-2">
-            <Icon name="wifi-off" size={17} /> You&apos;re offline. These records are safe on this device and will sync on their own.
+            <Icon name="wifi-off" size={17} />{" "}You&apos;re offline. These records are safe on this device and will sync on their own.
           </p>
         ) : null}
 
@@ -114,7 +117,7 @@ export default function SyncPage() {
       {discarding && (
         <Sheet title="Discard this record?" onClose={() => setDiscarding(null)}>
           <p className="text-[15px] text-ra-graphite mb-5">
-            {discarding.summary.replace(/ saved$| added$/, "")} will be deleted from this device and never reach your account. This
+            {discarding.summary.replace(/ saved$| added$/, "")}{" "}will be deleted from this device and never reach your account. This
             can&apos;t be undone.
           </p>
           <div className="flex gap-2.5">

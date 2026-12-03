@@ -32,6 +32,16 @@ export interface BatchMeta {
   newDebt?: CustomerDebt;
   payment?: { debtId: string; amount: number };
   expense?: Expense;
+  /** A record on the server this one changes or removes: hidden from lists while waiting. */
+  replaces?: { kind: "sale" | "debt_repayment"; id: string };
+  /** Best guess at stock changes the server will make (edits and deletions work them out there). */
+  stockDeltas?: { product_id: string; branch_id: string; delta: number }[];
+  /** Changes to today's figures, when they can't be read off `activity` (edits and deletions). */
+  dash?: { sales: number; count: number; owed: number };
+  /** An edit or deletion's effect on the sale's debt. */
+  saleDebt?: { saleId: string; remove?: boolean; balance?: number; original?: number };
+  /** A deleted payment's amount going back onto its debt. */
+  debtRestore?: { debtId: string; amount: number; saleId?: string };
 }
 
 const stepRow = (steps: Step[], table: string) =>
@@ -655,4 +665,156 @@ export function buildRestock(input: {
   // The phone also moves the cost on this product's past sale lines when it changes.
   if (Number(nextCost) !== currentCost) steps.push({ op: "sale_items_cost", product_id: input.product.id, cost_price: nextCost });
   return { id: newId(), kind: "restock", steps, summary: `${qty} added to ${input.product.name}`, createdAt: timestamp };
+}
+
+// ─── Edit and delete (as the phone's Sales screen) ──────────────────────────
+
+const sameDay = (iso: string) => new Date(iso).toDateString() === new Date().toDateString();
+
+export interface SaleEditInput extends Omit<SaleInput, "dueDate" | "paymentStatus"> {
+  /** The sale as it is now (from the server, or the copy on screen offline). */
+  original: RevenueActivity;
+  /** Debt payments made on the sale since; they still count towards it. */
+  paidSince: number;
+}
+
+/**
+ * Changes a sale. The server puts back the stock the sale took, takes what it
+ * takes now, rewrites its items (with costs from the products) and settles its
+ * debt, all from what it holds when the change arrives, so an edit made
+ * offline is still right.
+ */
+export function buildSaleEdit(input: SaleEditInput): Batch {
+  const timestamp = nowIso();
+  const o = input.original;
+  const saleId = o.sale_id ?? o.id;
+  const customer = customerFor(input.businessId, input.customerName, input.customerPhone, input.customers, timestamp);
+  const steps: Step[] = [];
+  if (customer.step) steps.push(customer.step);
+  const notes =
+    input.paymentMethod === "mixed" && input.cashAmount !== undefined && input.transferAmount !== undefined
+      ? formatMixedPaymentNote(input.cashAmount, input.transferAmount, input.notes)
+      : input.notes || null;
+  const owed = round(Math.max(0, input.totalAmount - input.amountPaid - input.paidSince));
+  steps.push({
+    op: "sale_edit",
+    sale_id: saleId,
+    debt_id: newId(),
+    row: {
+      customer_id: customer.id ?? null,
+      customer_name: customer.name || null,
+      customer_phone: input.customerPhone.trim() || null,
+      subtotal: round(input.subtotal),
+      discount_amount: round(input.discountAmount),
+      total_amount: round(input.totalAmount),
+      amount_paid: round(input.amountPaid),
+      payment_method: input.paymentMethod,
+      cash_amount: input.cashAmount != null ? round(input.cashAmount) : null,
+      transfer_amount: input.transferAmount != null ? round(input.transferAmount) : null,
+      notes,
+      debt_notes: input.notes || null,
+    },
+    items: input.cart.map((item) => ({
+      id: newId(),
+      product_id: item.product.id,
+      quantity: item.quantity,
+      stock_quantity: item.stock_quantity,
+      unit_price: item.unit_price,
+      discount_amount: item.discount_amount,
+      total_price: item.total_price,
+    })),
+  });
+
+  // What screens show until the server answers.
+  const before = new Map<string, number>();
+  for (const i of o.items ?? []) if (i.product_id) before.set(i.product_id, (before.get(i.product_id) ?? 0) + Number(i.quantity));
+  const after = new Map<string, number>();
+  for (const i of input.cart) if (!i.product.is_service) after.set(i.product.id, (after.get(i.product.id) ?? 0) + i.stock_quantity);
+  const services = new Set(input.cart.filter((i) => i.product.is_service).map((i) => i.product.id));
+  const stockDeltas = [...new Set([...before.keys(), ...after.keys()])]
+    .filter((id) => !services.has(id))
+    .map((id) => ({ product_id: id, branch_id: input.branchId, delta: round((before.get(id) ?? 0) - (after.get(id) ?? 0)) }))
+    .filter((d) => d.delta !== 0);
+  const items = input.cart.map((i) => ({
+    product_id: i.product.id,
+    quantity: i.quantity,
+    unit_price: i.unit_price,
+    total_price: i.total_price,
+    product_name: i.product.name,
+  }));
+  const status: PaymentStatus = owed <= 0 ? "paid" : input.amountPaid + input.paidSince > 0 ? "partial" : "credit";
+  const activity: RevenueActivity = {
+    ...o,
+    customer_name: customer.name || "Walk-in Customer",
+    customer_phone: input.customerPhone.trim() || undefined,
+    total_amount: round(input.totalAmount),
+    amount_paid: round(input.amountPaid),
+    amount_owed: owed,
+    payment_status: status,
+    payment_method: input.paymentMethod,
+    subtotal: round(input.subtotal),
+    discount_amount: round(input.discountAmount),
+    notes: notes ?? undefined,
+    items_summary: items.map((i) => `${i.quantity}x ${i.product_name}`).join(", "),
+    items,
+  };
+  const today = sameDay(o.created_at);
+  return {
+    id: newId(),
+    kind: "sale_edit",
+    steps,
+    summary: `Changes to sale ${o.reference} saved`,
+    createdAt: timestamp,
+    meta: {
+      activity,
+      replaces: { kind: "sale", id: saleId },
+      stockDeltas,
+      dash: {
+        sales: today ? round(input.amountPaid - Number(o.amount_paid ?? 0)) : 0,
+        count: 0,
+        owed: round(owed - Number(o.amount_owed ?? 0)),
+      },
+      saleDebt: owed > 0 || input.paidSince > 0 ? { saleId, balance: owed, original: round(input.totalAmount) } : { saleId, remove: true },
+    },
+  };
+}
+
+/** Deletes a sale the phone app's way: stock goes back, its debt and that debt's payments go too. */
+export function buildSaleDelete(a: RevenueActivity, branchId: string, products: Product[]): Batch {
+  const saleId = a.sale_id ?? a.id;
+  const services = new Set(products.filter((p) => p.is_service).map((p) => p.id));
+  const back = new Map<string, number>();
+  for (const i of a.items ?? []) if (i.product_id && !services.has(i.product_id)) back.set(i.product_id, (back.get(i.product_id) ?? 0) + Number(i.quantity));
+  const today = sameDay(a.created_at);
+  return {
+    id: newId(),
+    kind: "sale_delete",
+    steps: [{ op: "sale_delete", sale_id: saleId }],
+    summary: `Deletion of sale ${a.reference} saved`,
+    createdAt: nowIso(),
+    meta: {
+      replaces: { kind: "sale", id: saleId },
+      stockDeltas: [...back].map(([product_id, delta]) => ({ product_id, branch_id: branchId, delta })),
+      dash: { sales: today ? -Number(a.amount_paid ?? 0) : 0, count: today ? -1 : 0, owed: -Number(a.amount_owed ?? 0) },
+      saleDebt: { saleId, remove: true },
+    },
+  };
+}
+
+/** Deletes a debt payment; its amount goes back on the debt and the sale it came from. */
+export function buildRepaymentDelete(a: RevenueActivity): Batch {
+  const amount = Number(a.amount_paid ?? 0);
+  const today = sameDay(a.created_at);
+  return {
+    id: newId(),
+    kind: "repayment_delete",
+    steps: [{ op: "repayment_delete", repayment_id: a.id }],
+    summary: `Deletion of ${a.customer_name}'s payment saved`,
+    createdAt: nowIso(),
+    meta: {
+      replaces: { kind: "debt_repayment", id: a.id },
+      dash: { sales: today ? -amount : 0, count: today ? -1 : 0, owed: amount },
+      debtRestore: a.debt_id ? { debtId: a.debt_id, amount, saleId: a.sale_id } : undefined,
+    },
+  };
 }

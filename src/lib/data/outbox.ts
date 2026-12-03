@@ -81,8 +81,11 @@ async function send(item: Batch): Promise<SendResult> {
   const status = res.status ?? 0;
   const code = String((res.error as { code?: string }).code ?? "");
   const message = String(res.error.message ?? "");
-  if (status === 0 || status >= 500 || /fetch|network|timeout/i.test(message)) return "retry";
   if (status === 401 || code === "signed_out" || code.startsWith("access_")) return "auth";
+  // Refusals from the database are final, whatever the status (PostgREST sends
+  // "not found" raised in a function as 500): sending again won't change them.
+  if (/^(P0001|P0002|22[0-9A-Z]{3}|23[0-9A-Z]{3}|42501)$/.test(code)) return { failed: describe(code, message, item.kind) };
+  if (status === 0 || status >= 500 || /fetch|network|timeout/i.test(message)) return "retry";
   return { failed: describe(code, message, item.kind) };
 }
 
@@ -94,7 +97,8 @@ function describe(code: string, message: string, kind: string): string {
   if (refused)
     return "Your account couldn't save this. Something it refers to may have been deleted on another device, or your role or branch has changed.";
   if (code === "23503") return "Something this record refers to (a product, customer or debt) was deleted on another device.";
-  if (code === "P0002") return "The debt this payment was for no longer exists.";
+  if (code === "P0002") return kind === "sale_edit" ? "This sale was deleted on another device, so the changes couldn't be saved." : "The debt this payment was for no longer exists.";
+  if (code === "22023" && message) return message.endsWith(".") ? message : `${message}.`;
   if (code === "23505") return "A record with the same details already exists.";
   if (code === "22023" || code === "22P02") return "Some details in this record weren't valid.";
   return "The server couldn't save this record.";

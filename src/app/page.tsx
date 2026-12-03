@@ -1,25 +1,21 @@
-import Navbar from "@/components/Navbar";
-import Hero from "@/components/Hero";
-import Features from "@/components/Features";
-import Calculator from "@/components/Calculator";
-import FAQ from "@/components/FAQ";
+import { geist } from "./fonts";
+import LandingNav from "@/components/landing/LandingNav";
+import { Faq, Features, Footer, Hero, Offline, WebApp } from "@/components/landing/Sections";
 import RequestAccess from "@/components/RequestAccess";
-import Footer from "@/components/Footer";
-import SmoothScroll from "@/components/SmoothScroll";
 
 export default function Home() {
   return (
-    <>
-      <SmoothScroll />
-      <Navbar />
+    <div className={`${geist.variable} ra-app ra-landing`}>
+      <LandingNav />
       <main>
         <Hero />
         <Features />
-        <Calculator />
-        <FAQ />
+        <Offline />
+        <WebApp />
+        <Faq />
         <RequestAccess />
       </main>
       <Footer />
-    </>
+    </div>
   );
 }

@@ -7,6 +7,7 @@ import { count, dayOf, naira, timeOf } from "@/lib/format";
 import { PAYMENT_METHOD_LABEL } from "@/lib/shared/constants";
 import { cleanSaleNotes } from "@/lib/shared/records";
 import type { ShownActivity } from "@/lib/data/overlay";
+import SaleActions from "./SaleActions";
 
 const STATUS: Record<string, { label: string; tone: BadgeTone }> = {
   paid: { label: "Paid", tone: "success" },
@@ -79,6 +80,7 @@ export function ActivityRow({ a, showDay }: { a: ShownActivity; showDay?: boolea
             <dd className="text-right">{a.reference}</dd>
           </dl>
           {note ? <p className="mt-2 text-[13px]">“{note}”</p> : null}
+          <SaleActions a={a} />
         </div>
       )}
     </li>

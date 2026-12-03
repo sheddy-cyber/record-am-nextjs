@@ -46,6 +46,12 @@ export function overlayProducts(products: Product[], items: OutboxItem[], branch
         if (step.selling_price != null) p.selling_price = Number(step.selling_price);
       }
     }
+    // Edits and deletions: the server works stock out; this is the expected change.
+    for (const d of item.meta?.stockDeltas ?? []) {
+      const p = byId.get(d.product_id);
+      const row = p?.inventory?.find((r) => r.branch_id === d.branch_id);
+      if (row) row.quantity = round(Math.max(0, Number(row.quantity) + d.delta));
+    }
   }
   void branchId;
   return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
@@ -53,11 +59,30 @@ export function overlayProducts(products: Product[], items: OutboxItem[], branch
 
 /** Pending sales and payments within a period, newest first, ahead of the server's list. */
 export function overlayActivities(list: RevenueActivity[], items: OutboxItem[], from?: Date, to?: Date): ShownActivity[] {
+  // Records being changed or deleted: the server's copy is hidden meanwhile.
+  const hidden = new Set(items.map((i) => i.meta?.replaces).filter(Boolean).map((r) => `${r!.kind}:${r!.id}`));
+  if (hidden.size > 0) list = list.filter((a) => !hidden.has(`${a.kind}:${a.kind === "sale" ? a.sale_id ?? a.id : a.id}`));
   const pending: ShownActivity[] = items
     .map((i) => i.meta?.activity)
     .filter((a): a is RevenueActivity => Boolean(a))
     .filter((a) => (!from || new Date(a.created_at) >= from) && (!to || new Date(a.created_at) <= to))
     .map((a) => ({ ...a, pending: true }));
+  // A deleted payment's amount is owed on its sale again.
+  const restored = new Map<string, number>();
+  for (const i of items) {
+    const r = i.meta?.debtRestore;
+    if (r?.saleId) restored.set(r.saleId, (restored.get(r.saleId) ?? 0) + r.amount);
+  }
+  if (restored.size > 0) {
+    const bump = (a: ShownActivity): ShownActivity => {
+      const add = a.kind === "sale" ? restored.get(a.sale_id ?? a.id) : undefined;
+      if (!add) return a;
+      const owed = round(Number(a.amount_owed ?? 0) + add);
+      return { ...a, amount_owed: owed, payment_status: Number(a.amount_paid ?? 0) > 0 ? "partial" : "credit", pending: true };
+    };
+    list = list.map(bump);
+    for (let k = 0; k < pending.length; k++) pending[k] = bump(pending[k]);
+  }
   if (pending.length === 0) return list;
   return [...pending, ...list].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 }
@@ -73,6 +98,12 @@ export function overlayDashboard(d: Dashboard, items: OutboxItem[], includeCosts
   for (const item of items) {
     const m = item.meta;
     if (!m) continue;
+    if (m.dash) {
+      sales += m.dash.sales;
+      count += m.dash.count;
+      owed += m.dash.owed;
+      continue;
+    }
     if (m.activity && isToday(m.activity.created_at)) {
       sales += Number(m.activity.amount_paid ?? 0);
       count += 1;
@@ -100,6 +131,26 @@ export function overlayDebts(debts: CustomerDebt[], items: OutboxItem[]): ShownD
   for (const item of items) {
     const m = item.meta;
     if (m?.newDebt && !list.some((d) => d.id === m.newDebt!.id)) list.unshift({ ...m.newDebt, pending: true });
+    if (m?.saleDebt) {
+      const at = list.findIndex((x) => x.sale_id === m.saleDebt!.saleId);
+      if (at >= 0 && m.saleDebt.remove) list.splice(at, 1);
+      else if (at >= 0) {
+        const d = list[at];
+        d.balance = round(Math.max(0, m.saleDebt.balance ?? d.balance));
+        if (m.saleDebt.original != null) d.original_amount = m.saleDebt.original;
+        d.status = d.balance <= 0 ? "settled" : d.status;
+        d.pending = true;
+      }
+    }
+    if (m?.debtRestore) {
+      const d = list.find((x) => x.id === m.debtRestore!.debtId);
+      if (d) {
+        d.amount_paid = round(Math.max(0, Number(d.amount_paid) - m.debtRestore.amount));
+        d.balance = round(Number(d.balance) + m.debtRestore.amount);
+        d.status = d.amount_paid > 0 ? "partial" : "outstanding";
+        d.pending = true;
+      }
+    }
     if (m?.payment) {
       const d = list.find((x) => x.id === m.payment!.debtId);
       if (d) {
