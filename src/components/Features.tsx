@@ -35,10 +35,10 @@ export default function Features() {
             <span>Plus supplier directories, purchase logs, multi-branch support, thermal reports, and automated daily audits.</span>
           </div>
           <a
-            href="#download"
+            href="#request-access"
             className="text-accent font-bold hover:underline inline-flex items-center gap-1 flex-shrink-0 transition-transform hover:translate-x-1"
           >
-            Download test APK to explore all features →
+            Request access to explore all features →
           </a>
         </div>
       </div>

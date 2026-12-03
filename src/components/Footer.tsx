@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { CONTACT_EMAIL, WHATSAPP_DISPLAY, emailFeedbackUrl, whatsappFeedbackUrl } from "@/config/contact";
 
 export default function Footer() {
   return (
@@ -32,8 +33,8 @@ export default function Footer() {
             <a href="#faq" className="hover:text-white transition-colors">
               FAQ
             </a>
-            <a href="#download" className="hover:text-accent transition-colors">
-              Download APK
+            <a href="#request-access" className="hover:text-accent transition-colors">
+              Request access
             </a>
           </div>
         </div>
@@ -41,22 +42,22 @@ export default function Footer() {
         {/* Bottom Colophon Bar with Tester Contact */}
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-[12px] text-dark-muted font-medium">
           <span>
-            © {new Date().getFullYear()} Record Am · Android Test Build
+            © {new Date().getFullYear()} Record Am · Invite-only test
           </span>
           <div className="flex flex-wrap items-center gap-5 sm:gap-6">
             <a
-              href="https://wa.me/2349023470238?text=Hi%20Shedrach,%20I'm%20testing%20the%20Record%20Am%20APK.%20Here%27s%20my%20feedback:"
+              href={whatsappFeedbackUrl()}
               target="_blank"
               rel="noopener noreferrer"
               className="text-[#25D366] hover:underline font-semibold"
             >
-              Feedback: 09023470238
+              Feedback: {WHATSAPP_DISPLAY}
             </a>
             <a
-              href="mailto:christophershedrach61@gmail.com?subject=Record%20Am%20APK%20Feedback"
+              href={emailFeedbackUrl()}
               className="hover:text-white transition-colors"
             >
-              christophershedrach61@gmail.com
+              {CONTACT_EMAIL}
             </a>
             <span>
               Engineered by{" "}
