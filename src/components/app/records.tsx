@@ -6,7 +6,7 @@ import { Badge, type BadgeTone } from "@/components/ra/ui";
 import { count, dayOf, naira, timeOf } from "@/lib/format";
 import { PAYMENT_METHOD_LABEL } from "@/lib/shared/constants";
 import { cleanSaleNotes } from "@/lib/shared/records";
-import type { RevenueActivity } from "@/lib/shared/types";
+import type { ShownActivity } from "@/lib/data/overlay";
 
 const STATUS: Record<string, { label: string; tone: BadgeTone }> = {
   paid: { label: "Paid", tone: "success" },
@@ -16,7 +16,7 @@ const STATUS: Record<string, { label: string; tone: BadgeTone }> = {
 };
 
 /** One sale or debt payment, as in the phone app's activity list; opens to show items. */
-export function ActivityRow({ a, showDay }: { a: RevenueActivity; showDay?: boolean }) {
+export function ActivityRow({ a, showDay }: { a: ShownActivity; showDay?: boolean }) {
   const [open, setOpen] = useState(false);
   const status = a.kind === "debt_repayment" ? { label: "Debt payment", tone: "info" as BadgeTone } : STATUS[a.payment_status] ?? STATUS.paid;
   const note = cleanSaleNotes(a.notes);
@@ -36,7 +36,7 @@ export function ActivityRow({ a, showDay }: { a: RevenueActivity; showDay?: bool
         <span className="text-right shrink-0">
           <span className="block text-[15px] font-semibold ra-num">{naira(a.kind === "sale" ? a.total_amount : a.amount_paid)}</span>
           <span className="block mt-0.5">
-            <Badge tone={status.tone}>{status.label}</Badge>
+            {a.pending ? <Badge tone="warning">Not synced</Badge> : <Badge tone={status.tone}>{status.label}</Badge>}
           </span>
         </span>
       </button>
@@ -112,5 +112,18 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
         Retry
       </button>
     </div>
+  );
+}
+
+/** Said when a screen shows the copy this device saved, because the server can't be reached. */
+export function SavedCopyNote({ at }: { at: string | null }) {
+  if (!at) return null;
+  const when = new Date(at);
+  const sameDay = when.toDateString() === new Date().toDateString();
+  return (
+    <p className="mb-4 text-[13px] text-ra-stone flex items-center gap-1.5">
+      <Icon name="clock" size={14} />
+      Showing what this device saved {sameDay ? "at" : "on"} {sameDay ? timeOf(at) : `${dayOf(at)}, ${timeOf(at)}`}, plus anything recorded since.
+    </p>
   );
 }

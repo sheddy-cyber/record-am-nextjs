@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import BrandMark from "@/components/ra/BrandMark";
 import Icon from "@/components/ra/Icon";
 import { Button } from "@/components/ra/ui";
@@ -13,9 +13,12 @@ import {
   rememberBranch,
   type BusinessContext,
 } from "@/lib/data/context";
-import { fetchProducts } from "@/lib/data/queries";
-import { announceDataChanged, useLoader } from "@/lib/data/useLoader";
-import type { Product } from "@/lib/shared/types";
+import { fetchActivities, fetchCustomers, fetchExpenses, fetchOpenDebts, fetchProducts, fetchSuppliers, localDateString } from "@/lib/data/queries";
+import { announceDataChanged, setLoaderAccount, useLoader, warmLoader } from "@/lib/data/useLoader";
+import { db } from "@/lib/client/db";
+import { startAutoSync, useOutbox, type OutboxItem } from "@/lib/data/outbox";
+import { overlayProducts, pendingIn } from "@/lib/data/overlay";
+import type { Category, Product } from "@/lib/shared/types";
 import { useAppSession } from "./AppSession";
 
 interface BusinessValue extends BusinessContext {
@@ -23,7 +26,10 @@ interface BusinessValue extends BusinessContext {
   userName: string;
   includeCosts: boolean;
   canManageStock: boolean;
+  /** Products as the server last sent them, with records waiting on this device applied. */
   products: Product[];
+  /** Records for this branch still waiting on this device to sync. */
+  pending: OutboxItem[];
   productsLoading: boolean;
   productsError: string | null;
   reloadProducts: () => Promise<void>;
@@ -40,6 +46,8 @@ export function useBusiness() {
 
 export function BusinessProvider({ children }: { children: React.ReactNode }) {
   const { session } = useAppSession();
+  // Device copies and the outbox belong to this account.
+  setLoaderAccount(session.userId);
   const [ctx, setCtx] = useState<BusinessContext | null>(() => readCachedContext(session.userId));
   const [state, setState] = useState<"loading" | "ready" | "none" | "error">(ctx ? "ready" : "loading");
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +74,44 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
   const includeCosts = canViewCosts(ctx?.role);
   const products = useLoader(ctx ? `products:${ctx.business.id}:${includeCosts}` : null, () =>
     fetchProducts(ctx!.business.id, includeCosts),
+  );
+
+  useEffect(() => startAutoSync(session.userId), [session.userId]);
+
+  // Keep what the recording screens need on this device, so they open offline
+  // even if they weren't visited while online. Same keys as the screens use.
+  const bizId = ctx?.business.id;
+  const branchId = ctx?.branch.id;
+  useEffect(() => {
+    if (!bizId || !branchId || !navigator.onLine) return;
+    const timer = setTimeout(() => {
+      const today = localDateString();
+      const from = new Date();
+      from.setHours(0, 0, 0, 0);
+      const to = new Date();
+      to.setHours(23, 59, 59, 999);
+      void warmLoader(`customers:${bizId}`, () => fetchCustomers(bizId));
+      void warmLoader(`debts:${branchId}`, () => fetchOpenDebts(bizId, branchId));
+      void warmLoader(`expenses:${branchId}:today`, () => fetchExpenses(bizId, branchId, today, today));
+      void warmLoader(`activity:${branchId}:today:${includeCosts}`, () =>
+        fetchActivities(bizId, branchId, { from, to, limit: 200, includeCosts }),
+      );
+      if (canManageStock(ctx?.role)) {
+        void warmLoader(`suppliers:${bizId}`, () => fetchSuppliers(bizId));
+        void warmLoader(`categories:${bizId}`, async () => {
+          const { data, error } = await db().from("categories").select("*").eq("business_id", bizId).order("name");
+          if (error) throw error;
+          return (data ?? []) as Category[];
+        });
+      }
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [bizId, branchId, includeCosts, ctx?.role]);
+  const outbox = useOutbox();
+  const pending = useMemo(() => (ctx ? pendingIn(outbox.items, ctx.business.id, ctx.branch.id) : []), [outbox.items, ctx]);
+  const shownProducts = useMemo(
+    () => (ctx ? overlayProducts(products.data ?? [], pendingIn(outbox.items, ctx.business.id), ctx.branch.id, includeCosts) : []),
+    [products.data, outbox.items, ctx, includeCosts],
   );
 
   const switchBranch = useCallback(
@@ -114,7 +160,8 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
         userName: session.fullName,
         includeCosts,
         canManageStock: canManageStock(ctx.role),
-        products: products.data ?? [],
+        products: shownProducts,
+        pending,
         productsLoading: products.loading && !products.data,
         productsError: products.error,
         reloadProducts: products.reload,

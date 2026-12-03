@@ -7,10 +7,12 @@ import { BusinessBadge } from "@/components/app/AppShell";
 import { useBusiness } from "@/components/app/Business";
 import { InstallCard } from "@/components/app/Install";
 import { PageHeader } from "@/components/app/Page";
-import { ActivityRow, EmptyRow, ListCard, LoadError } from "@/components/app/records";
+import { ActivityRow, EmptyRow, ListCard, LoadError, SavedCopyNote } from "@/components/app/records";
 import Icon, { type IconName } from "@/components/ra/Icon";
 import { count, naira, nairaParts } from "@/lib/format";
-import { branchStock, fetchDashboard } from "@/lib/data/queries";
+import { branchStock, fetchDashboard, stockAlerts } from "@/lib/data/queries";
+import { overlayDashboard } from "@/lib/data/overlay";
+import { useMemo } from "react";
 import { useLoader } from "@/lib/data/useLoader";
 
 // Same greeting rule as the phone app's Home.
@@ -31,11 +33,13 @@ export default function HomePage() {
     () => new Intl.DateTimeFormat("en-NG", { weekday: "long", day: "numeric", month: "long" }).format(new Date()),
     () => "",
   );
-  // Reloads once products arrive (profit uses their cost prices) and after every save.
-  const dash = useLoader(`dashboard:${b.branch.id}:${b.includeCosts}:${b.products.length}`, () =>
+  // Loads once products are there (profit uses their cost prices); reloads after every save.
+  const dash = useLoader(b.productsLoading ? null : `dashboard:${b.branch.id}:${b.includeCosts}`, () =>
     fetchDashboard(b.business.id, b.branch.id, b.includeCosts, b.products),
   );
-  const d = dash.data;
+  // Today's figures with records still waiting on this device; alerts from live stock.
+  const d = useMemo(() => (dash.data ? overlayDashboard(dash.data, b.pending, b.includeCosts) : undefined), [dash.data, b.pending, b.includeCosts]);
+  const alerts = useMemo(() => stockAlerts(b.products, b.branch.id), [b.products, b.branch.id]);
   const hero = nairaParts(d?.todaySales ?? 0);
 
   return (
@@ -45,6 +49,7 @@ export default function HomePage() {
 
       <div className="flex flex-col gap-5">
         {dash.error && <LoadError message="Couldn't refresh today's figures." onRetry={dash.reload} />}
+        <SavedCopyNote at={dash.savedAt} />
 
         <section aria-label="Sales today">
           <p className="text-[14px] font-medium text-ra-graphite">Sales today</p>
@@ -85,9 +90,9 @@ export default function HomePage() {
           <Stat label="Owed to you" value={d ? naira(d.outstandingDebts) : null} href="/app/debts" tone={d && d.outstandingDebts > 0 ? "red" : undefined} />
           <Stat
             label="Stock alerts"
-            value={d ? `${d.outOfStock.length} out · ${d.lowStock.length} low` : null}
+            value={b.productsLoading ? null : `${alerts.out.length} out · ${alerts.low.length} low`}
             href="/app/stock?filter=alerts"
-            tone={d && d.outOfStock.length + d.lowStock.length > 0 ? "amber" : undefined}
+            tone={alerts.out.length + alerts.low.length > 0 ? "amber" : undefined}
           />
         </div>
 
@@ -111,10 +116,10 @@ export default function HomePage() {
                 Stock
               </Link>
             }
-            empty={d && d.outOfStock.length + d.lowStock.length === 0 ? <EmptyRow text="Nothing is running low." /> : undefined}
+            empty={!b.productsLoading && alerts.out.length + alerts.low.length === 0 ? <EmptyRow text="Nothing is running low." /> : undefined}
           >
-            {d ? (
-              [...d.outOfStock, ...d.lowStock].slice(0, 6).map((p) => {
+            {!b.productsLoading ? (
+              [...alerts.out, ...alerts.low].slice(0, 6).map((p) => {
                 const qty = branchStock(p, b.branch.id);
                 return (
                   <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-3 border-b border-ra-line-soft last:border-0">

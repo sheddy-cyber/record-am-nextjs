@@ -60,7 +60,7 @@ export async function verifySession(): Promise<VerifyResult> {
   const me = (await res.json()) as { userId: string; email: string; fullName?: string; isAdmin?: boolean };
   const previous = readLocalSession();
   // A different account on this browser: drop the previous person's local data first.
-  if (previous && previous.userId !== me.userId) await clearLocalData("/app");
+  if (previous && previous.userId !== me.userId) await clearLocalData("/app", { keepOutbox: true });
   const session: LocalSession = {
     userId: me.userId,
     email: me.email,

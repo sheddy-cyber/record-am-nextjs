@@ -43,6 +43,7 @@ export default function NewExpensePage() {
           paymentMethod: method,
           expenseDate: date,
         }),
+        { userId: b.userId, businessId: b.business.id, branchId: b.branch.id },
       );
       router.push("/app/expenses");
     } catch (err) {

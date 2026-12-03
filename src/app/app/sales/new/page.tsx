@@ -66,7 +66,7 @@ export default function NewSalePage() {
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ number: string; total: number; owed: number } | null>(null);
+  const [done, setDone] = useState<{ number: string; total: number; owed: number; queued: boolean } | null>(null);
 
   const sellable = useMemo(() => b.products.filter((p) => p.is_active), [b.products]);
   const results = useMemo(() => {
@@ -145,8 +145,8 @@ export default function NewSalePage() {
         paymentStatus: status,
         dueDate: owed > 0 && dueDate ? dueDate : undefined,
       });
-      await submitBatch(batch);
-      setDone({ number: batch.saleNumber, total, owed });
+      const state = await submitBatch(batch, { userId: b.userId, businessId: b.business.id, branchId: b.branch.id });
+      setDone({ number: batch.saleNumber, total, owed, queued: state === "queued" });
       setLines([]);
       setDiscount("");
       setPaid("");
@@ -179,7 +179,13 @@ export default function NewSalePage() {
             </>
           ) : null}
         </p>
-        <p className="text-[14px] text-ra-stone mt-1">It shows on the phone app for this business too.</p>
+        {done.queued ? (
+          <p className="text-[14px] text-ra-amber-text mt-2 inline-flex items-center gap-1.5">
+            <Icon name="wifi-off" size={15} /> Saved on this device. It will sync automatically when you&apos;re back online.
+          </p>
+        ) : (
+          <p className="text-[14px] text-ra-stone mt-1">It shows on the phone app for this business too.</p>
+        )}
         <div className="flex flex-col sm:flex-row gap-2.5 justify-center mt-8">
           <Button size="lg" icon="plus" onClick={() => setDone(null)}>
             New sale

@@ -79,6 +79,7 @@ export default function NewProductPage() {
           purchase,
           suppliers: suppliers.data ?? [],
         }),
+        { userId: b.userId, businessId: b.business.id, branchId: b.branch.id },
       );
       void b.reloadProducts();
       router.push("/app/stock");

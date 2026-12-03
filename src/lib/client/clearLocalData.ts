@@ -4,8 +4,15 @@
  * and whenever the server says the account no longer has access.
  * The public landing page's cached files are left alone.
  * @param to where other open tabs of the app should go (they are told to leave).
+ * @param keepOutbox keep records not yet synced (an expired sign-in or another
+ *   account signing in must not lose them; they sync when that account signs in
+ *   again and are never read by anyone else). Revoked access and a deliberate
+ *   sign-out delete them too.
  */
-export async function clearLocalData(to: "/login" | "/access" | "/app" = "/login"): Promise<void> {
+export async function clearLocalData(
+  to: "/login" | "/access" | "/app" = "/login",
+  { keepOutbox = false }: { keepOutbox?: boolean } = {},
+): Promise<void> {
   try {
     if ("indexedDB" in window && typeof indexedDB.databases === "function") {
       const dbs = await indexedDB.databases();
@@ -13,6 +20,7 @@ export async function clearLocalData(to: "/login" | "/access" | "/app" = "/login
         dbs
           .map((d) => d.name)
           .filter((name): name is string => Boolean(name && name.startsWith("record-am")))
+          .filter((name) => !(keepOutbox && name.startsWith("record-am-outbox-")))
           .map(
             (name) =>
               new Promise<void>((resolve) => {
