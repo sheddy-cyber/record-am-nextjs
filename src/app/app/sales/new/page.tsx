@@ -1,0 +1,392 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import { useBusiness } from "@/components/app/Business";
+import { CustomerFields, MoneyInput, Segmented } from "@/components/app/fields";
+import { LoadError } from "@/components/app/records";
+import Icon from "@/components/ra/Icon";
+import { Button, ButtonLink, Field, Notice, inputClass } from "@/components/ra/ui";
+import { dbMessage } from "@/lib/client/db";
+import { count, naira, parseAmount } from "@/lib/format";
+import { branchStock, fetchCustomers } from "@/lib/data/queries";
+import { buildSale, submitBatch } from "@/lib/data/save";
+import { useLoader } from "@/lib/data/useLoader";
+import { SALE_PAYMENT_METHODS } from "@/lib/shared/constants";
+import { getSaleUnitOption, getSaleUnitOptions, usesCustomBundleSize } from "@/lib/shared/records";
+import type { CartItem, PaymentMethod, Product } from "@/lib/shared/types";
+
+const round = (n: number) => Number(n.toFixed(2));
+
+interface Line {
+  key: string;
+  product: Product;
+  quantity: string;
+  unit: string;
+  unitPrice: string;
+  bundleSize: string;
+}
+
+/** A cart line as the phone stores it (CartItem). */
+function toCartItem(line: Line): CartItem {
+  const bundle = Math.max(1, parseAmount(line.bundleSize) || 1);
+  const option = getSaleUnitOption(line.product, line.unit, bundle);
+  const quantity = parseAmount(line.quantity);
+  const unitPrice = parseAmount(line.unitPrice);
+  return {
+    product: line.product,
+    quantity,
+    stock_quantity: round(quantity * option.stockFactor),
+    sale_unit: option.value,
+    unit_price: unitPrice,
+    discount_amount: 0,
+    total_price: round(quantity * unitPrice),
+    bundle_size: usesCustomBundleSize(line.product) ? bundle : undefined,
+    base_sale_unit: line.product.unit,
+    uses_custom_bundle: usesCustomBundleSize(line.product),
+  };
+}
+
+const priceFor = (product: Product, unit: string, bundle: number) =>
+  String(round(Number(product.selling_price ?? 0) * getSaleUnitOption(product, unit, bundle).stockFactor));
+
+export default function NewSalePage() {
+  const b = useBusiness();
+  const customers = useLoader(`customers:${b.business.id}`, () => fetchCustomers(b.business.id));
+  const [query, setQuery] = useState("");
+  const [lines, setLines] = useState<Line[]>([]);
+  const [discount, setDiscount] = useState("");
+  const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [paid, setPaid] = useState("");
+  const [cash, setCash] = useState("");
+  const [transfer, setTransfer] = useState("");
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [dueDate, setDueDate] = useState("");
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<{ number: string; total: number; owed: number } | null>(null);
+
+  const sellable = useMemo(() => b.products.filter((p) => p.is_active), [b.products]);
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = q
+      ? sellable.filter((p) => p.name.toLowerCase().includes(q) || p.sku?.toLowerCase().includes(q) || p.barcode === query.trim())
+      : sellable;
+    return list.slice(0, 60);
+  }, [query, sellable]);
+
+  const cart = useMemo(() => lines.map(toCartItem), [lines]);
+  const subtotal = round(cart.reduce((s, i) => s + i.total_price, 0));
+  const discountAmount = Math.min(subtotal, parseAmount(discount));
+  const total = round(Math.max(0, subtotal - discountAmount));
+  const received = method === "mixed" ? parseAmount(cash) + parseAmount(transfer) : paid.trim() === "" ? total : parseAmount(paid);
+  const amountPaid = round(Math.min(total, received));
+  const change = round(Math.max(0, received - total));
+  const owed = round(Math.max(0, total - amountPaid));
+  const status = owed <= 0 ? "paid" : amountPaid > 0 ? "partial" : "credit";
+
+  const add = (product: Product) => {
+    setError(null);
+    if (!product.is_service && branchStock(product, b.branch.id) <= 0) {
+      setError(`${product.name} is out of stock.`);
+      return;
+    }
+    setLines((ls) => {
+      const existing = ls.find((l) => l.product.id === product.id && l.unit === product.unit);
+      if (existing) return ls.map((l) => (l === existing ? { ...l, quantity: String(parseAmount(l.quantity) + 1) } : l));
+      return [...ls, { key: crypto.randomUUID(), product, quantity: "1", unit: product.unit, unitPrice: priceFor(product, product.unit, 1), bundleSize: "1" }];
+    });
+  };
+  const update = (key: string, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+
+  /** Same check as the phone: never sell more than the branch has. */
+  function stockProblem(): string | null {
+    const need = new Map<string, number>();
+    for (const item of cart) {
+      if (item.product.is_service) continue;
+      need.set(item.product.id, (need.get(item.product.id) ?? 0) + item.stock_quantity);
+    }
+    for (const [id, qty] of need) {
+      const product = b.products.find((p) => p.id === id)!;
+      const available = branchStock(product, b.branch.id);
+      if (qty > available + 1e-9) return `Not enough stock: ${product.name} has ${count(available)} ${product.unit} available.`;
+    }
+    return null;
+  }
+
+  async function save() {
+    setError(null);
+    if (cart.length === 0) return setError("Add at least one item.");
+    if (cart.some((i) => i.quantity <= 0)) return setError("Each item needs a quantity above zero.");
+    const problem = stockProblem();
+    if (problem) return setError(problem);
+    if (owed > 0 && !customerName.trim()) return setError("Add the customer's name so the amount owed is recorded against them.");
+    setBusy(true);
+    try {
+      const batch = buildSale({
+        businessId: b.business.id,
+        branchId: b.branch.id,
+        userId: b.userId,
+        cart,
+        customerName,
+        customerPhone,
+        customers: customers.data ?? [],
+        paymentMethod: method,
+        cashAmount: method === "mixed" ? parseAmount(cash) : undefined,
+        transferAmount: method === "mixed" ? parseAmount(transfer) : undefined,
+        notes: notes.trim() || undefined,
+        subtotal,
+        discountAmount,
+        totalAmount: total,
+        amountPaid,
+        amountOwed: owed,
+        paymentStatus: status,
+        dueDate: owed > 0 && dueDate ? dueDate : undefined,
+      });
+      await submitBatch(batch);
+      setDone({ number: batch.saleNumber, total, owed });
+      setLines([]);
+      setDiscount("");
+      setPaid("");
+      setCash("");
+      setTransfer("");
+      setCustomerName("");
+      setCustomerPhone("");
+      setDueDate("");
+      setNotes("");
+      void b.reloadProducts();
+    } catch (err) {
+      setError(dbMessage(err as { message?: string }, "The sale couldn't be saved. Nothing was recorded; try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (done) {
+    return (
+      <div className="max-w-[480px] mx-auto pt-6 text-center">
+        <span className="w-16 h-16 rounded-full bg-ra-green-tint text-ra-green-text inline-flex items-center justify-center mb-5">
+          <Icon name="check" size={30} />
+        </span>
+        <h1 className="text-[28px] font-semibold tracking-[-0.8px]">Sale saved</h1>
+        <p className="text-[16px] text-ra-graphite mt-2">
+          {done.number} · <span className="ra-num">{naira(done.total)}</span>
+          {done.owed > 0 ? (
+            <>
+              {" "}· <span className="text-ra-red-text ra-num">{naira(done.owed)} owed</span>
+            </>
+          ) : null}
+        </p>
+        <p className="text-[14px] text-ra-stone mt-1">It shows on the phone app for this business too.</p>
+        <div className="flex flex-col sm:flex-row gap-2.5 justify-center mt-8">
+          <Button size="lg" icon="plus" onClick={() => setDone(null)}>
+            New sale
+          </Button>
+          <ButtonLink href="/app/sales" variant="secondary" size="lg">
+            See sales
+          </ButtonLink>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="flex items-center gap-3 mb-6">
+        <Link href="/app/sales" aria-label="Back to sales" className="w-10 h-10 -ml-2 inline-flex items-center justify-center rounded-[12px] hover:bg-ra-wash">
+          <Icon name="arrow-left" size={22} />
+        </Link>
+        <h1 className="text-[28px] lg:text-[32px] font-semibold tracking-[-0.9px]">Record sale</h1>
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-[1fr_420px] gap-6 items-start pb-24 xl:pb-0">
+        {/* Products */}
+        <section aria-label="Products">
+          <div className="relative mb-3">
+            <Icon name="search" size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-ra-stone" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search products by name, SKU or barcode"
+              aria-label="Search products"
+              className={`${inputClass} pl-11`}
+              autoFocus
+            />
+          </div>
+          {b.productsError && <LoadError message="Couldn't refresh products." onRetry={b.reloadProducts} />}
+          <ul className="rounded-[18px] bg-ra-card border border-ra-line overflow-hidden">
+            {b.productsLoading && <li className="px-4 py-6 text-[14px] text-ra-stone">Loading products…</li>}
+            {!b.productsLoading && results.length === 0 && (
+              <li className="px-4 py-6 text-[14px] text-ra-stone">{query ? "No product matches that." : "No products yet. Add stock first."}</li>
+            )}
+            {results.map((p) => {
+              const stock = branchStock(p, b.branch.id);
+              const out = !p.is_service && stock <= 0;
+              return (
+                <li key={p.id} className="border-b border-ra-line-soft last:border-0">
+                  <button
+                    type="button"
+                    onClick={() => add(p)}
+                    disabled={out}
+                    className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-ra-wash disabled:opacity-50 disabled:hover:bg-transparent"
+                  >
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-[15px] font-medium truncate">{p.name}</span>
+                      <span className={`block text-[13px] ra-num ${out ? "text-ra-red-text" : stock <= Number(p.reorder_level ?? 5) && !p.is_service ? "text-ra-amber-text" : "text-ra-stone"}`}>
+                        {p.is_service ? "Service" : out ? "Out of stock" : `${count(stock)} ${p.unit} in stock`}
+                      </span>
+                    </span>
+                    <span className="text-[15px] font-semibold ra-num">{naira(p.selling_price)}</span>
+                    <span className="w-8 h-8 rounded-[10px] bg-ra-paper-deep inline-flex items-center justify-center">
+                      <Icon name="plus" size={18} />
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        {/* Cart and payment */}
+        <section id="checkout" aria-label="Sale" className="xl:sticky xl:top-6 rounded-[22px] bg-ra-card border border-ra-line p-4 sm:p-5">
+          <h2 className="text-[18px] font-semibold tracking-[-0.3px] mb-3">This sale</h2>
+          {lines.length === 0 ? (
+            <p className="text-[14px] text-ra-stone py-6 text-center rounded-[14px] bg-ra-paper-deep">Tap a product to add it.</p>
+          ) : (
+            <ul className="flex flex-col gap-3 mb-4">
+              {lines.map((line) => {
+                const options = getSaleUnitOptions(line.product, Math.max(1, parseAmount(line.bundleSize) || 1));
+                const item = toCartItem(line);
+                const needsBundle = usesCustomBundleSize(line.product) && line.unit !== line.product.unit;
+                return (
+                  <li key={line.key} className="rounded-[14px] bg-ra-paper-deep p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-[15px] font-medium">{line.product.name}</p>
+                      <button type="button" aria-label={`Remove ${line.product.name}`} onClick={() => setLines((ls) => ls.filter((l) => l.key !== line.key))} className="w-8 h-8 -mt-1 -mr-1 inline-flex items-center justify-center rounded-[9px] text-ra-stone hover:text-ra-red-text">
+                        <Icon name="x" size={18} />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-[1fr_1fr] gap-2 mt-2">
+                      <label className="text-[12.5px] text-ra-stone">
+                        Quantity
+                        <input inputMode="decimal" value={line.quantity} onChange={(e) => update(line.key, { quantity: e.target.value.replace(/[^0-9.]/g, "") })} className={`${inputClass} min-h-11 mt-1 ra-num`} />
+                      </label>
+                      <label className="text-[12.5px] text-ra-stone">
+                        Price each
+                        <input inputMode="decimal" value={line.unitPrice} onChange={(e) => update(line.key, { unitPrice: e.target.value.replace(/[^0-9.]/g, "") })} className={`${inputClass} min-h-11 mt-1 ra-num`} />
+                      </label>
+                      {options.length > 1 && (
+                        <label className="text-[12.5px] text-ra-stone">
+                          Sold by
+                          <select
+                            value={line.unit}
+                            onChange={(e) => update(line.key, { unit: e.target.value, unitPrice: priceFor(line.product, e.target.value, Math.max(1, parseAmount(line.bundleSize) || 1)) })}
+                            className={`${inputClass} min-h-11 mt-1`}
+                          >
+                            {options.map((o) => (
+                              <option key={o.value} value={o.value}>
+                                {o.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      {needsBundle && (
+                        <label className="text-[12.5px] text-ra-stone">
+                          Units per {line.product.unit}
+                          <input
+                            inputMode="numeric"
+                            value={line.bundleSize}
+                            onChange={(e) => {
+                              const v = e.target.value.replace(/[^0-9]/g, "");
+                              update(line.key, { bundleSize: v, unitPrice: priceFor(line.product, line.unit, Math.max(1, parseAmount(v) || 1)) });
+                            }}
+                            className={`${inputClass} min-h-11 mt-1 ra-num`}
+                          />
+                        </label>
+                      )}
+                    </div>
+                    <p className="text-right text-[14px] font-semibold ra-num mt-2">{naira(item.total_price)}</p>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          <div className="flex flex-col gap-4">
+            <Field id="discount" label="Discount (optional)">
+              <MoneyInput id="discount" value={discount} onChange={setDiscount} />
+            </Field>
+            <div className="flex items-baseline justify-between -mt-1">
+              <span className="text-[15px] text-ra-graphite">Total</span>
+              <span className="text-[26px] font-semibold tracking-[-0.6px] ra-num">{naira(total)}</span>
+            </div>
+
+            <div>
+              <p className="text-[13.5px] font-medium text-ra-graphite mb-[7px] ml-0.5">Payment</p>
+              <Segmented label="Payment method" value={method} onChange={setMethod} options={SALE_PAYMENT_METHODS} />
+            </div>
+            {method === "mixed" ? (
+              <div className="grid grid-cols-2 gap-3">
+                <Field id="cash" label="Cash" className="mb-0">
+                  <MoneyInput id="cash" value={cash} onChange={setCash} />
+                </Field>
+                <Field id="transfer" label="Transfer" className="mb-0">
+                  <MoneyInput id="transfer" value={transfer} onChange={setTransfer} />
+                </Field>
+              </div>
+            ) : (
+              <Field id="paid" label="Customer paid" hint="Leave empty if they paid in full." className="mb-0">
+                <MoneyInput id="paid" value={paid} onChange={setPaid} placeholder={String(total)} />
+              </Field>
+            )}
+            {change > 0 && <Notice tone="success">Give change of {naira(change)}.</Notice>}
+            {owed > 0 && (
+              <Notice tone="warning">
+                {naira(owed)} will be owed{status === "credit" ? " (sold on credit)" : ""}. Add the customer below.
+              </Notice>
+            )}
+
+            <CustomerFields
+              customers={customers.data ?? []}
+              name={customerName}
+              phone={customerPhone}
+              onName={setCustomerName}
+              onPhone={setCustomerPhone}
+              required={owed > 0}
+            />
+            {owed > 0 && (
+              <Field id="due" label="Pay back by (optional)" className="mb-0">
+                <input id="due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputClass} />
+              </Field>
+            )}
+            <Field id="notes" label="Note (optional)" className="mb-0">
+              <input id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={300} className={inputClass} />
+            </Field>
+
+            {error && <Notice tone="danger">{error}</Notice>}
+            <Button size="lg" full loading={busy} disabled={lines.length === 0} onClick={save}>
+              Save sale · {naira(total)}
+            </Button>
+          </div>
+        </section>
+      </div>
+
+      {/* Phone: jump to the checkout */}
+      {lines.length > 0 && (
+        <a
+          href="#checkout"
+          className="xl:hidden fixed left-4 right-4 lg:left-[296px] lg:right-8 bottom-[calc(70px+env(safe-area-inset-bottom))] lg:bottom-6 z-20 flex items-center justify-between rounded-[16px] bg-ra-ink text-ra-on-ink px-5 h-14 shadow-[0_8px_24px_rgba(0,18,25,0.18)]"
+        >
+          <span className="text-[15px] font-medium">
+            {lines.length} {lines.length === 1 ? "item" : "items"}
+          </span>
+          <span className="text-[16px] font-semibold ra-num">{naira(total)} · Checkout</span>
+        </a>
+      )}
+    </>
+  );
+}

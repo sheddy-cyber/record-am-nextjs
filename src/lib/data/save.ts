@@ -1,0 +1,575 @@
+"use client";
+
+// Saves, ported from the phone app's lib/offlineRecords.ts, lib/services/
+// records.ts and lib/stockPurchaseLink.ts. Each builder produces exactly the
+// rows the phone writes (same ids, numbers, note tags, stock movements and
+// purchase links); they are sent as one batch to web_apply_batch, which
+// applies them atomically and only once. Stock and debt balances change by
+// adding or subtracting on the server, so saves from several devices all count.
+import { db } from "@/lib/client/db";
+import { calculateWeightedAverageCost } from "@/lib/shared/costing";
+import { findCustomerByName, tidyCustomerName } from "@/lib/shared/customerNames";
+import { createAltUnitNote, formatMixedPaymentNote, getSaleUnitOption } from "@/lib/shared/records";
+import type { CartItem, Customer, CustomerDebt, PaymentMethod, PaymentStatus, Product, Supplier } from "@/lib/shared/types";
+import { announceDataChanged } from "./useLoader";
+import { localDateString } from "./queries";
+
+export type Step = Record<string, unknown> & { op: string };
+export interface Batch {
+  id: string;
+  kind: string;
+  steps: Step[];
+  /** What to tell the person once it's saved. */
+  summary: string;
+  createdAt: string;
+}
+
+const round = (n: number) => Number(Number(n).toFixed(2));
+export const newId = () => crypto.randomUUID();
+const nowIso = () => new Date().toISOString();
+const saleNumber = () => `OFF-${Date.now().toString(36).toUpperCase()}`;
+const purchaseNumber = () =>
+  `OFF-PUR-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 4).toUpperCase()}`;
+
+/** Sends a batch. Repeating it (e.g. after a lost reply) is harmless. */
+export async function submitBatch(batch: Batch): Promise<"applied" | "duplicate"> {
+  const { data, error } = await db().rpc("web_apply_batch", { p_batch_id: batch.id, p_kind: batch.kind, p_steps: batch.steps });
+  if (error) throw error;
+  announceDataChanged();
+  return (data as { status: "applied" | "duplicate" }).status;
+}
+
+/** The customer step: the business's existing customer with this name, else a new one. */
+function customerFor(businessId: string, name: string, phone: string, customers: Customer[], timestamp: string) {
+  const tidy = tidyCustomerName(name);
+  if (!tidy) return { id: undefined as string | undefined, name: "", step: null as Step | null };
+  const existing = findCustomerByName(customers, tidy);
+  if (existing) return { id: existing.id, name: existing.name, step: null };
+  const id = newId();
+  return {
+    id,
+    name: tidy,
+    step: {
+      op: "customer",
+      row: { id, business_id: businessId, name: tidy, phone: phone.trim() || null, is_active: true, created_at: timestamp, updated_at: timestamp },
+    } as Step,
+  };
+}
+
+// ─── Sale ───────────────────────────────────────────────────────────────────
+
+export interface SaleInput {
+  businessId: string;
+  branchId: string;
+  userId: string;
+  cart: CartItem[];
+  customerName: string;
+  customerPhone: string;
+  customers: Customer[];
+  paymentMethod: PaymentMethod;
+  cashAmount?: number;
+  transferAmount?: number;
+  notes?: string;
+  subtotal: number;
+  discountAmount: number;
+  totalAmount: number;
+  amountPaid: number;
+  amountOwed: number;
+  paymentStatus: PaymentStatus;
+  dueDate?: string;
+}
+
+export function buildSale(input: SaleInput): Batch & { saleNumber: string } {
+  const timestamp = nowIso();
+  const saleId = newId();
+  const number = saleNumber();
+  const customer = customerFor(input.businessId, input.customerName, input.customerPhone, input.customers, timestamp);
+  const steps: Step[] = [];
+  if (customer.step) steps.push(customer.step);
+
+  const notes =
+    input.paymentMethod === "mixed" && input.cashAmount !== undefined && input.transferAmount !== undefined
+      ? formatMixedPaymentNote(input.cashAmount, input.transferAmount, input.notes)
+      : input.notes || null;
+
+  steps.push({
+    op: "insert",
+    table: "sales",
+    row: {
+      id: saleId,
+      business_id: input.businessId,
+      branch_id: input.branchId,
+      customer_id: customer.id ?? null,
+      sale_number: number,
+      subtotal: round(input.subtotal),
+      discount_amount: round(input.discountAmount),
+      tax_amount: 0,
+      total_amount: round(input.totalAmount),
+      amount_paid: round(input.amountPaid),
+      amount_owed: round(input.amountOwed),
+      payment_status: input.paymentStatus,
+      payment_method: input.paymentMethod,
+      cash_amount: input.cashAmount != null ? round(input.cashAmount) : null,
+      transfer_amount: input.transferAmount != null ? round(input.transferAmount) : null,
+      notes,
+      sold_by: input.userId,
+      created_at: timestamp,
+      updated_at: timestamp,
+    },
+  });
+
+  for (const item of input.cart) {
+    const factor = getSaleUnitOption(item.product, item.sale_unit, item.bundle_size).stockFactor;
+    steps.push({
+      op: "insert",
+      table: "sale_items",
+      row: {
+        id: newId(),
+        sale_id: saleId,
+        product_id: item.product.id,
+        quantity: item.quantity,
+        unit_price: item.unit_price,
+        cost_price: round(Number(item.product.cost_price ?? 0) * factor),
+        discount_amount: item.discount_amount,
+        total_price: item.total_price,
+        created_at: timestamp,
+      },
+    });
+    if (!item.product.is_service) {
+      steps.push({ op: "stock", product_id: item.product.id, branch_id: input.branchId, delta: -item.stock_quantity });
+      steps.push({
+        op: "insert",
+        table: "stock_movements",
+        row: {
+          id: newId(),
+          business_id: input.businessId,
+          branch_id: input.branchId,
+          product_id: item.product.id,
+          type: "stock_out",
+          quantity: item.quantity,
+          reference: number,
+          notes: item.sale_unit !== item.product.unit ? createAltUnitNote(item.sale_unit) : null,
+          performed_by: input.userId,
+          created_at: timestamp,
+        },
+      });
+    }
+  }
+
+  if (input.amountOwed > 0 && customer.name) {
+    steps.push({
+      op: "insert",
+      table: "customer_debts",
+      row: {
+        id: newId(),
+        business_id: input.businessId,
+        branch_id: input.branchId,
+        customer_id: customer.id ?? null,
+        sale_id: saleId,
+        customer_name: customer.name,
+        customer_phone: input.customerPhone.trim() || null,
+        original_amount: round(input.totalAmount),
+        amount_paid: round(input.amountPaid),
+        balance: round(input.amountOwed),
+        due_date: input.dueDate || null,
+        status: input.paymentStatus === "partial" ? "partial" : "outstanding",
+        notes: input.notes || null,
+        created_at: timestamp,
+        updated_at: timestamp,
+      },
+    });
+  }
+
+  return { id: newId(), kind: "sale", steps, summary: `Sale ${number} saved`, createdAt: timestamp, saleNumber: number };
+}
+
+// ─── Expense ────────────────────────────────────────────────────────────────
+
+export function buildExpense(input: {
+  businessId: string;
+  branchId: string;
+  userId: string;
+  category: string;
+  description: string;
+  amount: number;
+  paymentMethod: PaymentMethod;
+  expenseDate: string;
+}): Batch {
+  const timestamp = nowIso();
+  return {
+    id: newId(),
+    kind: "expense",
+    createdAt: timestamp,
+    summary: "Expense saved",
+    steps: [
+      {
+        op: "insert",
+        table: "expenses",
+        row: {
+          id: newId(),
+          business_id: input.businessId,
+          branch_id: input.branchId,
+          category: input.category,
+          description: input.description,
+          amount: round(input.amount),
+          payment_method: input.paymentMethod,
+          expense_date: input.expenseDate,
+          recorded_by: input.userId,
+          created_at: timestamp,
+          updated_at: timestamp,
+        },
+      },
+    ],
+  };
+}
+
+// ─── Debts ──────────────────────────────────────────────────────────────────
+
+/** A debt not tied to a sale ("Record debt" on the phone). */
+export function buildDebt(input: {
+  businessId: string;
+  branchId: string;
+  customerName: string;
+  customerPhone: string;
+  customers: Customer[];
+  amount: number;
+  dueDate?: string;
+  notes?: string;
+}): Batch {
+  const timestamp = nowIso();
+  const customer = customerFor(input.businessId, input.customerName, input.customerPhone, input.customers, timestamp);
+  const steps: Step[] = [];
+  if (customer.step) steps.push(customer.step);
+  steps.push({
+    op: "insert",
+    table: "customer_debts",
+    row: {
+      id: newId(),
+      business_id: input.businessId,
+      branch_id: input.branchId,
+      customer_id: customer.id ?? null,
+      customer_name: customer.name,
+      customer_phone: input.customerPhone.trim() || null,
+      original_amount: round(input.amount),
+      amount_paid: 0,
+      balance: round(input.amount),
+      due_date: input.dueDate || null,
+      status: "outstanding",
+      notes: input.notes || null,
+      created_at: timestamp,
+      updated_at: timestamp,
+    },
+  });
+  return { id: newId(), kind: "debt", steps, summary: `Debt for ${customer.name} saved`, createdAt: timestamp };
+}
+
+/** A payment towards a debt. The balance is reduced on the server. */
+export function buildRepayment(input: {
+  userId: string;
+  debt: CustomerDebt;
+  amount: number;
+  paymentMethod: PaymentMethod;
+  cashAmount?: number;
+  transferAmount?: number;
+  notes?: string;
+}): Batch {
+  const timestamp = nowIso();
+  const amount = round(input.amount);
+  const notes =
+    input.paymentMethod === "mixed" && input.cashAmount !== undefined && input.transferAmount !== undefined
+      ? formatMixedPaymentNote(input.cashAmount, input.transferAmount, input.notes)
+      : input.notes || null;
+  return {
+    id: newId(),
+    kind: "repayment",
+    createdAt: timestamp,
+    summary: `Payment from ${input.debt.customer_name} saved`,
+    steps: [
+      {
+        op: "insert",
+        table: "debt_repayments",
+        row: {
+          id: newId(),
+          debt_id: input.debt.id,
+          amount,
+          payment_method: input.paymentMethod,
+          cash_amount: input.cashAmount != null ? round(input.cashAmount) : null,
+          transfer_amount: input.transferAmount != null ? round(input.transferAmount) : null,
+          notes,
+          recorded_by: input.userId,
+          created_at: timestamp,
+        },
+      },
+      { op: "debt_payment", debt_id: input.debt.id, amount },
+    ],
+  };
+}
+
+// ─── Stock ──────────────────────────────────────────────────────────────────
+
+export interface PurchaseChoice {
+  record: boolean;
+  supplierName: string;
+  paidInFull: boolean;
+}
+
+/** The purchase behind a stock addition (owners and managers), as the phone records it. */
+function purchaseSteps(params: {
+  businessId: string;
+  branchId: string;
+  userId: string;
+  product: Pick<Product, "id">;
+  quantity: number;
+  unitCost: number;
+  choice: PurchaseChoice;
+  suppliers: Supplier[];
+  notes: string;
+  timestamp: string;
+}): { steps: Step[]; link: { purchase_id: string; reference: string } | null } {
+  if (!params.choice.record || params.quantity <= 0) return { steps: [], link: null };
+  const purchaseId = newId();
+  const number = purchaseNumber();
+  const total = round(params.quantity * params.unitCost);
+  const paid = params.choice.paidInFull ? total : 0;
+  const owed = round(Math.max(0, total - paid));
+  const status: PaymentStatus = paid >= total ? "paid" : paid > 0 ? "partial" : "credit";
+  const steps: Step[] = [];
+
+  const supplierName = params.choice.supplierName.replace(/\s+/g, " ").trim();
+  let supplierId: string | null = null;
+  if (supplierName) {
+    const key = supplierName.toLowerCase();
+    const existing = params.suppliers.find((s) => s.name.replace(/\s+/g, " ").trim().toLowerCase() === key);
+    supplierId = existing?.id ?? newId();
+    if (!existing) {
+      steps.push({
+        op: "supplier",
+        row: { id: supplierId, business_id: params.businessId, name: supplierName, is_active: true, created_at: params.timestamp, updated_at: params.timestamp },
+      });
+    }
+  }
+  steps.push({
+    op: "insert",
+    table: "purchases",
+    row: {
+      id: purchaseId,
+      business_id: params.businessId,
+      branch_id: params.branchId,
+      supplier_id: supplierId,
+      purchase_number: number,
+      total_amount: total,
+      discount_amount: 0,
+      amount_paid: paid,
+      amount_owed: owed,
+      payment_status: status,
+      notes: params.notes,
+      purchase_date: localDateString(),
+      recorded_by: params.userId,
+      created_at: params.timestamp,
+      updated_at: params.timestamp,
+    },
+  });
+  steps.push({
+    op: "insert",
+    table: "purchase_items",
+    row: {
+      id: newId(),
+      purchase_id: purchaseId,
+      product_id: params.product.id,
+      quantity: round(params.quantity),
+      unit_cost: round(params.unitCost),
+      total_cost: total,
+      created_at: params.timestamp,
+    },
+  });
+  if (owed > 0) {
+    steps.push({
+      op: "insert",
+      table: "supplier_debts",
+      row: {
+        id: newId(),
+        business_id: params.businessId,
+        supplier_id: supplierId,
+        purchase_id: purchaseId,
+        supplier_name: supplierName,
+        original_amount: total,
+        amount_paid: paid,
+        balance: owed,
+        status: status === "partial" ? "partial" : "outstanding",
+        notes: params.notes,
+        created_at: params.timestamp,
+        updated_at: params.timestamp,
+      },
+    });
+  }
+  return { steps, link: { purchase_id: purchaseId, reference: number } };
+}
+
+/** A purchase you owe needs a supplier, as on the phone. */
+export const purchaseProblem = (choice: PurchaseChoice) =>
+  choice.record && !choice.paidInFull && !choice.supplierName.trim()
+    ? "Add the supplier you owe, or mark the goods as paid in full."
+    : null;
+
+export function buildNewProduct(input: {
+  businessId: string;
+  branchId: string;
+  userId: string;
+  product: {
+    name: string;
+    unit: string;
+    cost_price: number;
+    selling_price: number;
+    reorder_level: number;
+    is_service: boolean;
+    category_id?: string | null;
+    sku?: string | null;
+    barcode?: string | null;
+  };
+  openingQuantity: number;
+  purchase: PurchaseChoice;
+  suppliers: Supplier[];
+}): Batch {
+  const timestamp = nowIso();
+  const productId = newId();
+  const qty = input.product.is_service ? 0 : round(input.openingQuantity);
+  const cost = round(input.product.cost_price);
+  const steps: Step[] = [
+    {
+      op: "insert",
+      table: "products",
+      row: {
+        id: productId,
+        business_id: input.businessId,
+        category_id: input.product.category_id ?? null,
+        name: input.product.name.trim(),
+        sku: input.product.sku || null,
+        barcode: input.product.barcode || null,
+        unit: input.product.unit,
+        cost_price: cost,
+        selling_price: round(input.product.selling_price),
+        reorder_level: Number(input.product.reorder_level ?? 5),
+        is_service: input.product.is_service,
+        is_active: true,
+        created_at: timestamp,
+        updated_at: timestamp,
+      },
+    },
+  ];
+  const purchase = purchaseSteps({
+    businessId: input.businessId,
+    branchId: input.branchId,
+    userId: input.userId,
+    product: { id: productId },
+    quantity: qty,
+    unitCost: cost,
+    choice: input.purchase,
+    suppliers: input.suppliers,
+    notes: `Opening stock for ${input.product.name.trim()}`,
+    timestamp,
+  });
+  steps.push(...purchase.steps);
+  // A stock row for this branch even at zero, as the phone's snapshot does.
+  steps.push({ op: "stock", product_id: productId, branch_id: input.branchId, delta: qty });
+  if (qty > 0) {
+    steps.push({
+      op: "insert",
+      table: "stock_movements",
+      row: {
+        id: newId(),
+        business_id: input.businessId,
+        branch_id: input.branchId,
+        product_id: productId,
+        type: "stock_in",
+        quantity: qty,
+        unit_cost: cost || null,
+        total_cost: cost ? round(cost * qty) : null,
+        notes: "Opening stock",
+        performed_by: input.userId,
+        created_at: timestamp,
+        ...(purchase.link ?? {}),
+      },
+    });
+  }
+  return { id: newId(), kind: "product", steps, summary: `${input.product.name.trim()} added`, createdAt: timestamp };
+}
+
+export type CostStrategy = "weighted" | "new" | "old";
+
+/** Same rule as the phone's stock screen. */
+export function costAfterRestock(p: { currentStock: number; currentCost: number; addedQuantity: number; newUnitCost: number; strategy: CostStrategy }) {
+  if (p.strategy === "old") return p.currentCost;
+  if (p.strategy === "new") return p.newUnitCost;
+  return round(
+    calculateWeightedAverageCost({
+      currentStock: p.currentStock,
+      currentCostPrice: p.currentCost,
+      addedQuantity: p.addedQuantity,
+      newUnitCost: p.newUnitCost,
+    }),
+  );
+}
+
+export function buildRestock(input: {
+  businessId: string;
+  branchId: string;
+  userId: string;
+  product: Product;
+  currentStock: number;
+  quantity: number;
+  unitCost: number;
+  costStrategy: CostStrategy;
+  sellingPrice?: number;
+  purchase: PurchaseChoice;
+  suppliers: Supplier[];
+}): Batch {
+  const timestamp = nowIso();
+  const qty = round(input.quantity);
+  const currentCost = Number(input.product.cost_price ?? 0);
+  const nextCost = costAfterRestock({
+    currentStock: input.currentStock,
+    currentCost,
+    addedQuantity: qty,
+    newUnitCost: input.unitCost,
+    strategy: input.costStrategy,
+  });
+  const purchase = purchaseSteps({
+    businessId: input.businessId,
+    branchId: input.branchId,
+    userId: input.userId,
+    product: input.product,
+    quantity: qty,
+    unitCost: input.unitCost,
+    choice: input.purchase,
+    suppliers: input.suppliers,
+    notes: `Restock of ${input.product.name}`,
+    timestamp,
+  });
+  const note = "Restocked from inventory.";
+  const steps: Step[] = [
+    ...purchase.steps,
+    { op: "product_prices", id: input.product.id, cost_price: nextCost, selling_price: input.sellingPrice ?? input.product.selling_price },
+    { op: "stock", product_id: input.product.id, branch_id: input.branchId, delta: qty },
+    {
+      op: "insert",
+      table: "stock_movements",
+      row: {
+        id: newId(),
+        business_id: input.businessId,
+        branch_id: input.branchId,
+        product_id: input.product.id,
+        type: "stock_in",
+        quantity: qty,
+        unit_cost: input.unitCost > 0 ? input.unitCost : null,
+        total_cost: input.unitCost > 0 ? round(input.unitCost * qty) : null,
+        notes: purchase.link ? `${note} Purchase ${purchase.link.reference}.` : note,
+        performed_by: input.userId,
+        created_at: timestamp,
+        ...(purchase.link ?? {}),
+      },
+    },
+  ];
+  // The phone also moves the cost on this product's past sale lines when it changes.
+  if (Number(nextCost) !== currentCost) steps.push({ op: "sale_items_cost", product_id: input.product.id, cost_price: nextCost });
+  return { id: newId(), kind: "restock", steps, summary: `${qty} added to ${input.product.name}`, createdAt: timestamp };
+}

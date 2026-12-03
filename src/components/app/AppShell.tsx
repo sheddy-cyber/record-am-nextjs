@@ -16,6 +16,8 @@ import { SIDEBAR, TABS, isActive, moreOwns } from "./nav";
 import ThemeSwitch from "./ThemeSwitch";
 import { InstallButton } from "./Install";
 import UpdateToast from "./UpdateToast";
+import { BusinessProvider, useBusiness } from "./Business";
+import { AUTH_LOST_EVENT } from "@/lib/client/db";
 
 type Phase = "checking" | "ready" | "offline-signed-out" | "locked";
 const RECHECK_MS = 5 * 60 * 1000;
@@ -83,6 +85,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
     const onVisible = () => document.visibilityState === "visible" && void check();
     window.addEventListener("online", check);
+    // The data proxy said signed out / no access: confirm and leave if so.
+    window.addEventListener(AUTH_LOST_EVENT, check);
     document.addEventListener("visibilitychange", onVisible);
     const timer = setInterval(check, RECHECK_MS);
     let channel: BroadcastChannel | null = null;
@@ -98,6 +102,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
     return () => {
       window.removeEventListener("online", check);
+      window.removeEventListener(AUTH_LOST_EVENT, check);
       document.removeEventListener("visibilitychange", onVisible);
       clearInterval(timer);
       channel?.close();
@@ -126,6 +131,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <AppSessionContext.Provider value={{ session, online }}>
+      <BusinessProvider>
       <div className="min-h-dvh lg:flex">
         <Sidebar session={session} />
         <div className="flex-1 min-w-0">
@@ -137,6 +143,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <TabBar />
         <UpdateToast />
       </div>
+      </BusinessProvider>
     </AppSessionContext.Provider>
   );
 }
@@ -145,10 +152,11 @@ function Sidebar({ session }: { session: LocalSession }) {
   const pathname = usePathname();
   return (
     <aside className="hidden lg:flex sticky top-0 h-dvh w-[264px] shrink-0 flex-col bg-ra-card border-r border-ra-line px-4 py-6 [--ra-icon-cut:var(--ra-paper-deep)]">
-      <Link href="/app" className="flex items-center gap-3 px-2 mb-8">
+      <Link href="/app" className="flex items-center gap-3 px-2 mb-6">
         <BrandMark size={34} />
         <span className="text-[17px] font-semibold tracking-[-0.3px]">Record Am</span>
       </Link>
+      <BusinessBadge />
       <nav aria-label="Main" className="flex flex-col gap-1">
         {SIDEBAR.map((item) => {
           const active = isActive(pathname, item.href);
@@ -296,6 +304,35 @@ function Blocker({ icon, title, body, onRetry }: { icon: "wifi-off" | "lock"; ti
           Try again
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** Business name, and the branch switcher for owners with more than one branch. */
+export function BusinessBadge({ className = "mb-6" }: { className?: string }) {
+  const b = useBusiness();
+  return (
+    <div className={`rounded-[14px] bg-ra-paper-deep px-3 py-2.5 ${className}`}>
+      <p className="text-[14px] font-semibold truncate">{b.business.name}</p>
+      {b.branches.length > 1 ? (
+        <label className="block mt-1">
+          <span className="sr-only">Branch</span>
+          <select
+            value={b.branch.id}
+            onChange={(e) => b.switchBranch(e.target.value)}
+            className="w-full bg-transparent text-[13px] text-ra-graphite outline-none cursor-pointer"
+          >
+            {b.branches.map((br) => (
+              <option key={br.id} value={br.id}>
+                {br.name}
+                {br.is_main ? " (main)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <p className="text-[13px] text-ra-stone truncate">{b.branch.name}</p>
+      )}
     </div>
   );
 }
