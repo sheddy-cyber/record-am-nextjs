@@ -7,6 +7,18 @@ import { PageHeader } from "@/components/app/Page";
 import { initials, useAppSession } from "@/components/app/AppSession";
 import ThemeSwitch from "@/components/app/ThemeSwitch";
 import { InstallButton } from "@/components/app/Install";
+import { outboxCounts } from "@/components/app/SyncStatus";
+import { useOutbox } from "@/lib/data/outbox";
+
+function SyncRow() {
+  const { waiting, failed } = outboxCounts(useOutbox().items);
+  const subtitle = failed
+    ? `${failed} need${failed === 1 ? "s" : ""} attention${waiting ? ` · ${waiting} waiting` : ""}`
+    : waiting
+      ? `${waiting} waiting to sync`
+      : "Everything is synced";
+  return <Row href="/app/sync" icon="refresh-cw" label="Sync" subtitle={subtitle} />;
+}
 
 function Row({ href, icon, label, subtitle, external }: { href: string; icon: IconName; label: string; subtitle: string; external?: boolean }) {
   const inner = (
@@ -61,6 +73,7 @@ export default function MorePage() {
         <Group title="Operations">
           <Row href="/app/debts" icon="credit-card" label="Customer debts" subtitle="Track customer balances and repayments" />
           <Row href="/app/expenses" icon="minus-circle" label="Expenses" subtitle="Rent, transport, salaries and more" />
+          <SyncRow />
         </Group>
 
         <section>

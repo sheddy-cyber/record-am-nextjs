@@ -3,11 +3,12 @@
 import { useMemo, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
 import { PageHeader } from "@/components/app/Page";
-import { ActivityRow, EmptyRow, ListCard, LoadError } from "@/components/app/records";
+import { ActivityRow, EmptyRow, ListCard, LoadError, SavedCopyNote } from "@/components/app/records";
 import { ButtonLink } from "@/components/ra/ui";
 import { naira } from "@/lib/format";
 import { fetchActivities } from "@/lib/data/queries";
 import { useLoader } from "@/lib/data/useLoader";
+import { overlayActivities } from "@/lib/data/overlay";
 
 const RANGES = [
   { key: "today", label: "Today", days: 0 },
@@ -35,14 +36,19 @@ export default function SalesPage() {
     const { from, to } = rangeDates(range);
     return fetchActivities(b.business.id, b.branch.id, { from, to, limit: 200, includeCosts: b.includeCosts });
   });
+  const shown = useMemo(() => {
+    if (!list.data) return undefined;
+    const { from, to } = rangeDates(range);
+    return overlayActivities(list.data, b.pending, from, to);
+  }, [list.data, b.pending, range]);
   const totals = useMemo(() => {
-    const rows = list.data ?? [];
+    const rows = shown ?? [];
     return {
       received: rows.reduce((s, a) => s + Number(a.amount_paid ?? 0), 0),
       owed: rows.filter((a) => a.kind === "sale").reduce((s, a) => s + Number(a.amount_owed ?? 0), 0),
       sales: rows.filter((a) => a.kind === "sale").length,
     };
-  }, [list.data]);
+  }, [shown]);
 
   return (
     <>
@@ -70,13 +76,14 @@ export default function SalesPage() {
         ))}
       </div>
       {list.error && <LoadError message="Couldn't load sales." onRetry={list.reload} />}
+      <SavedCopyNote at={list.savedAt} />
       <div className="grid grid-cols-3 gap-2.5 mb-5">
-        <Figure label="Received" value={list.data ? naira(totals.received) : null} />
-        <Figure label="Sales" value={list.data ? String(totals.sales) : null} />
-        <Figure label="Owed" value={list.data ? naira(totals.owed) : null} red={totals.owed > 0} />
+        <Figure label="Received" value={shown ? naira(totals.received) : null} />
+        <Figure label="Sales" value={shown ? String(totals.sales) : null} />
+        <Figure label="Owed" value={shown ? naira(totals.owed) : null} red={totals.owed > 0} />
       </div>
-      <ListCard title="Sales and debt payments" empty={list.data && list.data.length === 0 ? <EmptyRow text="Nothing recorded in this period." /> : undefined}>
-        {(list.data ?? []).map((a) => (
+      <ListCard title="Sales and debt payments" empty={shown && shown.length === 0 ? <EmptyRow text="Nothing recorded in this period." /> : undefined}>
+        {(shown ?? []).map((a) => (
           <ActivityRow key={`${a.kind}-${a.id}`} a={a} showDay={range === "week"} />
         ))}
       </ListCard>

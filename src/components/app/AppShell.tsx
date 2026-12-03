@@ -18,6 +18,7 @@ import { InstallButton } from "./Install";
 import UpdateToast from "./UpdateToast";
 import { BusinessProvider, useBusiness } from "./Business";
 import { AUTH_LOST_EVENT } from "@/lib/client/db";
+import { SavedOfflineToast, SyncBanner, SyncChip } from "./SyncStatus";
 
 type Phase = "checking" | "ready" | "offline-signed-out" | "locked";
 const RECHECK_MS = 5 * 60 * 1000;
@@ -57,7 +58,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
     if (result.kind === "signed-out" || result.kind === "blocked") {
       const to = result.kind === "signed-out" ? "/login" : "/access";
-      await clearLocalData(to);
+      // An expired sign-in keeps unsynced records for the next sign-in; removed access deletes everything.
+      await clearLocalData(to, { keepOutbox: result.kind === "signed-out" });
       window.location.replace(to);
       return;
     }
@@ -135,13 +137,17 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <div className="min-h-dvh lg:flex">
         <Sidebar session={session} />
         <div className="flex-1 min-w-0">
-          <ConnectionBanner online={online} />
+          <div className="sticky top-0 z-20">
+            <ConnectionBanner online={online} />
+            <SyncBanner online={online} />
+          </div>
           <main className="mx-auto w-full max-w-[1120px] px-5 sm:px-8 lg:px-12 pt-[max(20px,env(safe-area-inset-top))] lg:pt-10 pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-14">
             {children}
           </main>
         </div>
         <TabBar />
         <UpdateToast />
+        <SavedOfflineToast />
       </div>
       </BusinessProvider>
     </AppSessionContext.Provider>
@@ -176,6 +182,7 @@ function Sidebar({ session }: { session: LocalSession }) {
         })}
       </nav>
       <div className="mt-auto flex flex-col gap-3">
+        <SyncChip />
         <InstallButton compact />
         <div className="rounded-[18px] bg-ra-paper-deep p-3">
           <div className="flex items-center gap-3">
@@ -250,18 +257,18 @@ function ConnectionBanner({ online }: { online: boolean }) {
 
   if (!online)
     return (
-      <div role="status" className="sticky top-0 z-20 bg-ra-amber-tint text-ra-amber-text border-b border-ra-amber-border">
+      <div role="status" className="bg-ra-amber-tint text-ra-amber-text border-b border-ra-amber-border">
         <p className="mx-auto max-w-[1120px] px-5 sm:px-8 lg:px-12 py-2.5 pt-[max(10px,env(safe-area-inset-top))] flex items-center gap-2 text-[14px]">
           <Icon name="wifi-off" size={17} />
           <span>
-            <strong className="font-semibold">You&apos;re offline.</strong> Record Am will reconnect on its own.
+            <strong className="font-semibold">You&apos;re offline.</strong> You can keep recording; it syncs when you&apos;re back.
           </span>
         </p>
       </div>
     );
   if (backOnline)
     return (
-      <div role="status" className="sticky top-0 z-20 bg-ra-green-tint text-ra-green-text border-b border-ra-green-border">
+      <div role="status" className="bg-ra-green-tint text-ra-green-text border-b border-ra-green-border">
         <p className="mx-auto max-w-[1120px] px-5 sm:px-8 lg:px-12 py-2.5 pt-[max(10px,env(safe-area-inset-top))] flex items-center gap-2 text-[14px] font-medium">
           <Icon name="wifi" size={17} /> Back online
         </p>

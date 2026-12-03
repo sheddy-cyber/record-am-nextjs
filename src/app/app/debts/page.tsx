@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
 import { CustomerFields, MoneyInput, Segmented } from "@/components/app/fields";
 import { PageHeader } from "@/components/app/Page";
-import { LoadError } from "@/components/app/records";
+import { LoadError, SavedCopyNote } from "@/components/app/records";
 import Sheet from "@/components/app/Sheet";
 import { Badge, Button, Field, Notice, inputClass } from "@/components/ra/ui";
 import { dbMessage } from "@/lib/client/db";
@@ -12,6 +12,7 @@ import { dayOf, naira, parseAmount } from "@/lib/format";
 import { fetchCustomers, fetchOpenDebts, localDateString } from "@/lib/data/queries";
 import { buildDebt, buildRepayment, submitBatch } from "@/lib/data/save";
 import { useLoader } from "@/lib/data/useLoader";
+import { overlayDebts } from "@/lib/data/overlay";
 import { SALE_PAYMENT_METHODS } from "@/lib/shared/constants";
 import { cleanSaleNotes } from "@/lib/shared/records";
 import type { CustomerDebt, PaymentMethod } from "@/lib/shared/types";
@@ -26,8 +27,8 @@ export default function DebtsPage() {
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (debts.data ?? []).filter((d) => !q || d.customer_name.toLowerCase().includes(q) || d.customer_phone?.includes(q));
-  }, [debts.data, query]);
+    return overlayDebts(debts.data ?? [], b.pending).filter((d) => !q || d.customer_name.toLowerCase().includes(q) || d.customer_phone?.includes(q));
+  }, [debts.data, b.pending, query]);
   const total = rows.reduce((s, d) => s + Number(d.balance ?? 0), 0);
 
   return (
@@ -43,6 +44,7 @@ export default function DebtsPage() {
       />
       <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name or phone" aria-label="Search debts" className={`${inputClass} sm:max-w-[360px] mb-5`} />
       {debts.error && <LoadError message="Couldn't load debts." onRetry={debts.reload} />}
+      <SavedCopyNote at={debts.savedAt} />
 
       <ul className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
         {!debts.data && [0, 1, 2].map((i) => <li key={i} className="h-36 rounded-[18px] bg-ra-paper-deep animate-pulse" />)}
@@ -60,7 +62,7 @@ export default function DebtsPage() {
                     {d.sale_id ? "From a sale" : "Recorded debt"} · {dayOf(d.created_at)}
                   </p>
                 </div>
-                {overdue ? <Badge tone="danger">Overdue</Badge> : d.status === "partial" ? <Badge tone="warning">Part paid</Badge> : <Badge tone="neutral">Unpaid</Badge>}
+                {d.pending ? <Badge tone="warning">Not synced</Badge> : overdue ? <Badge tone="danger">Overdue</Badge> : d.status === "partial" ? <Badge tone="warning">Part paid</Badge> : <Badge tone="neutral">Unpaid</Badge>}
               </div>
               <p className="text-[24px] font-semibold tracking-[-0.6px] ra-num mt-3 text-ra-red-text">{naira(d.balance)}</p>
               <p className="text-[13px] text-ra-stone ra-num">
@@ -111,6 +113,7 @@ function PaymentSheet({ debt, onClose }: { debt: CustomerDebt; onClose: () => vo
           transferAmount: method === "mixed" ? parseAmount(transfer) : undefined,
           notes: notes.trim() || undefined,
         }),
+        { userId: b.userId, businessId: b.business.id, branchId: b.branch.id },
       );
       onClose();
     } catch (err) {
@@ -180,6 +183,7 @@ function DebtSheet({ onClose }: { onClose: () => void }) {
           dueDate: due || undefined,
           notes: notes.trim() || undefined,
         }),
+        { userId: b.userId, businessId: b.business.id, branchId: b.branch.id },
       );
       onClose();
     } catch (err) {

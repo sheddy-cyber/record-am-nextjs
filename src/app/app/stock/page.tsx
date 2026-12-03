@@ -183,6 +183,7 @@ function RestockSheet({ product, onClose }: { product: Product; onClose: () => v
           purchase,
           suppliers: suppliers.data ?? [],
         }),
+        { userId: b.userId, businessId: b.business.id, branchId: b.branch.id },
       );
       void b.reloadProducts();
       onClose();

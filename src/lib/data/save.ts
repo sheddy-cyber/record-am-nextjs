@@ -6,12 +6,11 @@
 // purchase links); they are sent as one batch to web_apply_batch, which
 // applies them atomically and only once. Stock and debt balances change by
 // adding or subtracting on the server, so saves from several devices all count.
-import { db } from "@/lib/client/db";
 import { calculateWeightedAverageCost } from "@/lib/shared/costing";
 import { findCustomerByName, tidyCustomerName } from "@/lib/shared/customerNames";
 import { createAltUnitNote, formatMixedPaymentNote, getSaleUnitOption } from "@/lib/shared/records";
-import type { CartItem, Customer, CustomerDebt, PaymentMethod, PaymentStatus, Product, Supplier } from "@/lib/shared/types";
-import { announceDataChanged } from "./useLoader";
+import type { CartItem, Customer, CustomerDebt, Expense, PaymentMethod, PaymentStatus, Product, RevenueActivity, Supplier } from "@/lib/shared/types";
+import { saveRecord } from "./outbox";
 import { localDateString } from "./queries";
 
 export type Step = Record<string, unknown> & { op: string };
@@ -22,7 +21,21 @@ export interface Batch {
   /** What to tell the person once it's saved. */
   summary: string;
   createdAt: string;
+  /** How the record shows on screens while it waits on this device to sync. */
+  meta?: BatchMeta;
 }
+
+export interface BatchMeta {
+  activity?: RevenueActivity;
+  /** A sale's profit, by the phone's rule (total minus cost, never below 0). */
+  profit?: number;
+  newDebt?: CustomerDebt;
+  payment?: { debtId: string; amount: number };
+  expense?: Expense;
+}
+
+const stepRow = (steps: Step[], table: string) =>
+  (steps.find((x) => x.op === "insert" && x.table === table)?.row ?? undefined) as Record<string, unknown> | undefined;
 
 const round = (n: number) => Number(Number(n).toFixed(2));
 export const newId = () => crypto.randomUUID();
@@ -31,12 +44,12 @@ const saleNumber = () => `OFF-${Date.now().toString(36).toUpperCase()}`;
 const purchaseNumber = () =>
   `OFF-PUR-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 4).toUpperCase()}`;
 
-/** Sends a batch. Repeating it (e.g. after a lost reply) is harmless. */
-export async function submitBatch(batch: Batch): Promise<"applied" | "duplicate"> {
-  const { data, error } = await db().rpc("web_apply_batch", { p_batch_id: batch.id, p_kind: batch.kind, p_steps: batch.steps });
-  if (error) throw error;
-  announceDataChanged();
-  return (data as { status: "applied" | "duplicate" }).status;
+/**
+ * Saves a batch through the device outbox: "synced" when the server has it,
+ * "queued" when it's kept on this device and will sync automatically.
+ */
+export function submitBatch(batch: Batch, ctx: { userId: string; businessId: string; branchId: string }) {
+  return saveRecord(batch, ctx);
 }
 
 /** The customer step: the business's existing customer with this name, else a new one. */
@@ -180,7 +193,49 @@ export function buildSale(input: SaleInput): Batch & { saleNumber: string } {
     });
   }
 
-  return { id: newId(), kind: "sale", steps, summary: `Sale ${number} saved`, createdAt: timestamp, saleNumber: number };
+  const saleCost = input.cart.reduce(
+    (sum, i) => sum + Number(i.product.cost_price ?? 0) * getSaleUnitOption(i.product, i.sale_unit, i.bundle_size).stockFactor * i.quantity,
+    0,
+  );
+  const items = input.cart.map((i) => ({
+    product_id: i.product.id,
+    quantity: i.quantity,
+    unit_price: i.unit_price,
+    total_price: i.total_price,
+    product_name: i.product.name,
+  }));
+  const activity: RevenueActivity = {
+    id: saleId,
+    kind: "sale",
+    customer_name: customer.name || "Walk-in Customer",
+    customer_phone: input.customerPhone.trim() || undefined,
+    reference: number,
+    total_amount: round(input.totalAmount),
+    amount_paid: round(input.amountPaid),
+    amount_owed: round(input.amountOwed),
+    payment_status: input.paymentStatus,
+    payment_method: input.paymentMethod,
+    subtotal: round(input.subtotal),
+    discount_amount: round(input.discountAmount),
+    notes: notes ?? undefined,
+    items_summary: items.map((i) => `${i.quantity}x ${i.product_name}`).join(", "),
+    created_at: timestamp,
+    sale_id: saleId,
+    items,
+  };
+  return {
+    id: newId(),
+    kind: "sale",
+    steps,
+    summary: `Sale ${number} saved`,
+    createdAt: timestamp,
+    saleNumber: number,
+    meta: {
+      activity,
+      profit: round(Math.max(0, input.totalAmount - saleCost)),
+      newDebt: stepRow(steps, "customer_debts") as unknown as CustomerDebt | undefined,
+    },
+  };
 }
 
 // ─── Expense ────────────────────────────────────────────────────────────────
@@ -196,7 +251,7 @@ export function buildExpense(input: {
   expenseDate: string;
 }): Batch {
   const timestamp = nowIso();
-  return {
+  const batch: Batch = {
     id: newId(),
     kind: "expense",
     createdAt: timestamp,
@@ -221,6 +276,8 @@ export function buildExpense(input: {
       },
     ],
   };
+  batch.meta = { expense: stepRow(batch.steps, "expenses") as unknown as Expense };
+  return batch;
 }
 
 // ─── Debts ──────────────────────────────────────────────────────────────────
@@ -260,7 +317,14 @@ export function buildDebt(input: {
       updated_at: timestamp,
     },
   });
-  return { id: newId(), kind: "debt", steps, summary: `Debt for ${customer.name} saved`, createdAt: timestamp };
+  return {
+    id: newId(),
+    kind: "debt",
+    steps,
+    summary: `Debt for ${customer.name} saved`,
+    createdAt: timestamp,
+    meta: { newDebt: stepRow(steps, "customer_debts") as unknown as CustomerDebt },
+  };
 }
 
 /** A payment towards a debt. The balance is reduced on the server. */
@@ -284,6 +348,25 @@ export function buildRepayment(input: {
     kind: "repayment",
     createdAt: timestamp,
     summary: `Payment from ${input.debt.customer_name} saved`,
+    meta: {
+      payment: { debtId: input.debt.id, amount },
+      activity: {
+        id: `pay-${input.debt.id}-${timestamp}`,
+        kind: "debt_repayment",
+        customer_name: input.debt.customer_name,
+        customer_phone: input.debt.customer_phone,
+        reference: input.debt.sale_id ? "Debt Settlement" : "Debt Collection",
+        total_amount: amount,
+        amount_paid: amount,
+        amount_owed: round(Math.max(0, Number(input.debt.balance) - amount)),
+        payment_status: Number(input.debt.balance) - amount <= 0 ? "paid" : "partial",
+        payment_method: input.paymentMethod,
+        notes: notes ?? undefined,
+        created_at: timestamp,
+        sale_id: input.debt.sale_id,
+        debt_id: input.debt.id,
+      },
+    },
     steps: [
       {
         op: "insert",
