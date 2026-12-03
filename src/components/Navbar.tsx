@@ -49,7 +49,7 @@ export default function Navbar() {
 
         {/* Desktop CTA */}
         <div className="hidden md:flex items-center gap-4">
-          <span className="text-[11px] font-semibold text-muted tracking-wider uppercase">Invite-only test</span>
+          <a href="/login" className="text-[14px] font-bold text-ink hover:text-accent transition-colors">Sign in</a>
           <a
             href="#request-access"
             className="inline-flex items-center gap-2 bg-accent hover:bg-accent-deep text-white px-5 py-2.5 rounded-xl text-[14px] font-bold transition-all shadow-[0_4px_14px_rgba(255,107,53,0.3)] hover:shadow-[0_6px_20px_rgba(255,107,53,0.4)]"
@@ -98,6 +98,9 @@ export default function Navbar() {
             className="py-2 text-ink font-semibold text-[16px] border-b border-border/50"
           >
             FAQ
+          </a>
+          <a href="/login" className="py-2 text-ink font-semibold text-[16px] border-b border-border/50">
+            Sign in to the web app
           </a>
           <a
             href="#request-access"
