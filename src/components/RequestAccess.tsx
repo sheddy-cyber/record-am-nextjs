@@ -1,5 +1,6 @@
 import { emailRequestUrl, whatsappRequestUrl, WHATSAPP_DISPLAY } from "@/config/contact";
 import Icon from "@/components/ra/Icon";
+import ShopIllustration from "./landing/ShopIllustration";
 import RequestForm from "./RequestForm";
 
 export default function RequestAccess() {
@@ -32,9 +33,8 @@ export default function RequestAccess() {
             </a>
           </div>
           <p className="text-[14px] text-ra-stone mt-4">WhatsApp {WHATSAPP_DISPLAY}, or fill in the short form.</p>
-          <div className="hidden lg:block mt-10 rounded-[24px] overflow-hidden aspect-[4/3] bg-ra-paper-deep">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/merchant-recording.jpg" alt="A shopkeeper recording the day's sales on his phone" className="w-full h-full object-cover" />
+          <div className="mt-10 max-w-[520px]">
+            <ShopIllustration />
           </div>
         </div>
         <RequestForm />
