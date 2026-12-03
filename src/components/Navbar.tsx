@@ -49,26 +49,13 @@ export default function Navbar() {
 
         {/* Desktop CTA */}
         <div className="hidden md:flex items-center gap-4">
-          <span className="text-[11px] font-semibold text-muted tracking-wider uppercase">Android APK · Test Build</span>
+          <span className="text-[11px] font-semibold text-muted tracking-wider uppercase">Invite-only test</span>
           <a
-            href="#download"
+            href="#request-access"
             className="inline-flex items-center gap-2 bg-accent hover:bg-accent-deep text-white px-5 py-2.5 rounded-xl text-[14px] font-bold transition-all shadow-[0_4px_14px_rgba(255,107,53,0.3)] hover:shadow-[0_6px_20px_rgba(255,107,53,0.4)]"
           >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" y1="15" x2="12" y2="3" />
-            </svg>
-            Download Free
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" /></svg>
+            Request access
           </a>
         </div>
 
@@ -113,26 +100,12 @@ export default function Navbar() {
             FAQ
           </a>
           <a
-            href="https://github.com/sheddy-cyber/record-am/releases/download/v1.0.0/record-am.apk"
-            download="record-am.apk"
+            href="#request-access"
             onClick={() => setMenuOpen(false)}
             className="mt-2 inline-flex items-center justify-center gap-2 bg-accent text-white px-5 py-3 rounded-xl text-[15px] font-bold shadow-[0_4px_12px_rgba(255,107,53,0.35)]"
           >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" y1="15" x2="12" y2="3" />
-            </svg>
-            Download APK (Free)
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" /></svg>
+            Request access
           </a>
         </div>
       </div>

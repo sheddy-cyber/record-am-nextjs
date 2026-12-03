@@ -1,0 +1,9 @@
+# Never upload app binaries, signing keys or secrets when deploying with the Vercel CLI.
+*.apk
+*.aab
+*.apks
+*.keystore
+*.jks
+*.p12
+*.pem
+.env*

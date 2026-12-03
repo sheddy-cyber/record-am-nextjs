@@ -15,13 +15,13 @@ const faqs = [
   },
   {
     num: "03",
-    q: "How do I install the APK on Android?",
-    a: "Download the APK file directly from this page. On your Android phone, tap the downloaded file to install. If prompted, toggle 'Allow from this source' in your Android security settings. The app installs in seconds with zero bloat.",
+    q: "How do I get Record Am?",
+    a: "Record Am is invite-only while it is being tested. Request access with the WhatsApp or email button or the short form on this page. I review every request personally, then send the Android app directly to you or approve your account for the web app.",
   },
   {
     num: "04",
     q: "What Android version do I need?",
-    a: "Record Am runs smoothly on Android 7.0 (Nougat) all the way through modern Android 14+. The APK is compiled specifically for your device architecture (under 45 MB) to ensure fast installation on both budget and flagship phones.",
+    a: "Record Am runs smoothly on Android 7.0 (Nougat) all the way through modern Android 14+. The Android app is compiled specifically for your device architecture (under 45 MB) to ensure fast installation on both budget and flagship phones.",
   },
   {
     num: "05",
@@ -31,7 +31,7 @@ const faqs = [
   {
     num: "06",
     q: "Is this a test build, and how can I share feedback?",
-    a: "Yes, I am currently test-running Record Am and releasing this APK so interested users can test it out in their stores. Your feedback will directly inform upcoming improvements and features. You can send thoughts, bug reports, or suggestions directly on WhatsApp (09023470238) or email christophershedrach61@gmail.com.",
+    a: "Yes, I am currently test-running Record Am and testing it with a small group of approved shops. Your feedback will directly inform upcoming improvements and features. You can send thoughts, bug reports, or suggestions directly on WhatsApp or by email using the contacts at the bottom of this page.",
   },
   {
     num: "07",

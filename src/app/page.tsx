@@ -3,7 +3,7 @@ import Hero from "@/components/Hero";
 import Features from "@/components/Features";
 import Calculator from "@/components/Calculator";
 import FAQ from "@/components/FAQ";
-import Download from "@/components/Download";
+import RequestAccess from "@/components/RequestAccess";
 import Footer from "@/components/Footer";
 
 export default function Home() {
@@ -15,7 +15,7 @@ export default function Home() {
         <Features />
         <Calculator />
         <FAQ />
-        <Download />
+        <RequestAccess />
       </main>
       <Footer />
     </>

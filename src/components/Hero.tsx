@@ -12,7 +12,7 @@ export default function Hero() {
             <div className="inline-flex items-center gap-2.5 bg-warm border border-[#dde8f0] px-4 py-2 rounded-full mb-8 shadow-sm">
               <span className="w-2 h-2 rounded-full bg-accent animate-ping"></span>
               <span className="text-[12px] font-bold text-ink uppercase tracking-wider">
-                ANDROID APK · PUBLIC TEST BUILD
+                INVITE-ONLY · TEST PROGRAMME
               </span>
             </div>
 
@@ -90,24 +90,11 @@ export default function Hero() {
             {/* CTAs */}
             <div className="flex flex-wrap items-center gap-4">
               <a
-                href="#download"
+                href="#request-access"
                 className="inline-flex items-center gap-3 bg-accent hover:bg-accent-deep text-white px-8 py-4 rounded-2xl text-[16px] font-bold transition-all shadow-[0_6px_20px_rgba(255,107,53,0.35)] hover:shadow-[0_8px_25px_rgba(255,107,53,0.45)] hover:-translate-y-0.5"
               >
-                <svg
-                  width="19"
-                  height="19"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
-                <span>Download APK (Test Build)</span>
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" /></svg>
+                <span>Request access</span>
               </a>
 
               <a
