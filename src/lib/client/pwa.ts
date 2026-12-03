@@ -77,7 +77,17 @@ let registered = false;
 let reloading = false;
 
 /** Pages of the web app the worker keeps for offline use (shell only, no data). */
-export const APP_ROUTES = ["/app", "/app/sales", "/app/stock", "/app/debts", "/app/expenses", "/app/more"];
+export const APP_ROUTES = [
+  "/app",
+  "/app/sales",
+  "/app/sales/new",
+  "/app/stock",
+  "/app/stock/new",
+  "/app/debts",
+  "/app/expenses",
+  "/app/expenses/new",
+  "/app/more",
+];
 
 export function registerServiceWorker() {
   if (registered || typeof window === "undefined" || !("serviceWorker" in navigator)) return;
