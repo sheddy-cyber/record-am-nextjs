@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/client/api";
-import { Field, Notice, SubmitButton, fieldClass } from "@/components/auth/FormBits";
+import { clearPendingSignOut } from "@/lib/client/clearLocalData";
+import { Button, Field, Notice, TextInput } from "@/components/ra/ui";
 
 const RESEND_SECONDS = 60;
 
@@ -35,6 +36,7 @@ export default function VerifyForm({
       body: { email: form.get("email"), code: form.get("code"), type },
     });
     if (res.ok) {
+      clearPendingSignOut();
       window.location.assign(res.next);
       return;
     }
@@ -46,9 +48,7 @@ export default function VerifyForm({
     setInfo(null);
     setError(null);
     const res =
-      type === "recovery"
-        ? await api("/api/auth/forgot", { body: { email } })
-        : await api("/api/auth/resend", { body: { email } });
+      type === "recovery" ? await api("/api/auth/forgot", { body: { email } }) : await api("/api/auth/resend", { body: { email } });
     if (res.ok) {
       setInfo("A new code is on its way.");
       setWait(RESEND_SECONDS);
@@ -57,14 +57,26 @@ export default function VerifyForm({
 
   return (
     <form onSubmit={onSubmit}>
-      {inviteNote && <Notice kind="info">Your account was created, but the invite wasn&apos;t applied: {inviteNote}</Notice>}
-      {error && <Notice kind="error">{error}</Notice>}
-      {info && <Notice kind="success">{info}</Notice>}
+      {inviteNote && (
+        <Notice tone="warning" className="mb-4">
+          Your account was created, but the invite wasn&apos;t applied: {inviteNote}
+        </Notice>
+      )}
+      {error && (
+        <Notice tone="danger" className="mb-4">
+          {error}
+        </Notice>
+      )}
+      {info && (
+        <Notice tone="success" className="mb-4">
+          {info}
+        </Notice>
+      )}
       <Field id="email" label="Email">
-        <input id="email" name="email" type="email" required defaultValue={initialEmail} autoComplete="email" className={fieldClass} />
+        <TextInput id="email" name="email" type="email" required defaultValue={initialEmail} autoComplete="email" />
       </Field>
       <Field id="code" label="6-digit code">
-        <input
+        <TextInput
           id="code"
           name="code"
           required
@@ -72,18 +84,23 @@ export default function VerifyForm({
           autoComplete="one-time-code"
           pattern="[0-9]{6,10}"
           maxLength={10}
-          className={`${fieldClass} font-mono text-[22px] tracking-[0.4em] text-center`}
+          placeholder="000000"
+          className="ra-num text-[24px] tracking-[0.45em] text-center font-medium"
         />
       </Field>
-      <SubmitButton busy={busy}>{type === "recovery" ? "Continue" : "Confirm email"}</SubmitButton>
-      <button
+      <Button type="submit" size="lg" full loading={busy} className="mt-2">
+        {type === "recovery" ? "Continue" : "Confirm email"}
+      </Button>
+      <Button
         type="button"
+        variant="ghost"
+        full
         disabled={wait > 0}
+        className="mt-2"
         onClick={(e) => resend(String(new FormData(e.currentTarget.form!).get("email") ?? ""))}
-        className="w-full mt-3 py-2.5 text-[14px] font-bold text-navy disabled:text-muted/60 hover:underline disabled:no-underline"
       >
         {wait > 0 ? `Send a new code in ${wait}s` : "Send a new code"}
-      </button>
+      </Button>
     </form>
   );
 }

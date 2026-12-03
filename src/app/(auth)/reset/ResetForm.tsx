@@ -3,16 +3,17 @@
 import { useState } from "react";
 import { api } from "@/lib/client/api";
 import { passwordProblem } from "@/lib/authRules";
-import { Field, Notice, SubmitButton, fieldClass } from "@/components/auth/FormBits";
+import { Button, Field, Notice, PasswordInput } from "@/components/ra/ui";
+import PasswordStrength from "@/components/auth/PasswordStrength";
 
 export default function ResetForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [password, setPassword] = useState("");
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    const password = String(form.get("password") ?? "");
     const problem = passwordProblem(password);
     if (problem) return setError(problem);
     if (password !== form.get("confirm")) return setError("The two passwords don't match.");
@@ -29,14 +30,29 @@ export default function ResetForm() {
 
   return (
     <form onSubmit={onSubmit}>
-      {error && <Notice kind="error">{error}</Notice>}
+      {error && (
+        <Notice tone="danger" className="mb-4">
+          {error}
+        </Notice>
+      )}
       <Field id="password" label="New password" hint="At least 8 characters, with letters and a number or symbol.">
-        <input id="password" name="password" type="password" required minLength={8} autoComplete="new-password" className={fieldClass} />
+        <PasswordInput
+          id="password"
+          name="password"
+          required
+          minLength={8}
+          autoComplete="new-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
       </Field>
+      <PasswordStrength password={password} />
       <Field id="confirm" label="Confirm new password">
-        <input id="confirm" name="confirm" type="password" required minLength={8} autoComplete="new-password" className={fieldClass} />
+        <PasswordInput id="confirm" name="confirm" required minLength={8} autoComplete="new-password" />
       </Field>
-      <SubmitButton busy={busy}>Save password</SubmitButton>
+      <Button type="submit" size="lg" full loading={busy} className="mt-2">
+        Save password
+      </Button>
     </form>
   );
 }

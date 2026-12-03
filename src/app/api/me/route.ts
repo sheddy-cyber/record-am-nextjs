@@ -10,7 +10,7 @@ export async function GET() {
   if (!user) return NextResponse.json({ signedIn: false }, { status: 401, headers });
   const [status, admin] = await Promise.all([checkAccess(user.id), isAdmin(user.id)]);
   return NextResponse.json(
-    { signedIn: true, userId: user.id, email: user.email, status, isAdmin: admin, aal: user.aal },
+    { signedIn: true, userId: user.id, email: user.email, fullName: user.fullName, status, isAdmin: admin, aal: user.aal },
     { status: status === "approved" ? 200 : 403, headers },
   );
 }

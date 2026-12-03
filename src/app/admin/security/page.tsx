@@ -17,7 +17,7 @@ export default async function AdminSecurityPage() {
       subtitle={
         enrolled
           ? "Enter the 6-digit code from your authenticator app to open the admin area."
-          : "The admin area needs a second step. Scan the QR code with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy), then enter the code it shows."
+          : "The admin area needs a second step. Scan the QR code with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password or Authy), then enter the code it shows."
       }
       footer={<SignOutButton />}
     >
