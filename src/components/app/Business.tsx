@@ -20,6 +20,7 @@ import { startAutoSync, useOutbox, type OutboxItem } from "@/lib/data/outbox";
 import { overlayProducts, pendingIn } from "@/lib/data/overlay";
 import type { Category, Product } from "@/lib/shared/types";
 import { useAppSession } from "./AppSession";
+import GetStarted from "./GetStarted";
 
 interface BusinessValue extends BusinessContext {
   userId: string;
@@ -135,16 +136,8 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-  if (state === "none") {
-    return (
-      <Centered
-        icon="box"
-        title="No business on this account yet"
-        body="Set up your business, or join one with a staff ID, in the Record Am phone app first. It will appear here straight away."
-        action={<Button onClick={load} icon="refresh-cw">Check again</Button>}
-      />
-    );
-  }
+  if (state === "none") return <GetStarted userId={session.userId} onDone={load} />;
+
   if (state === "error" || !ctx) {
     return (
       <Centered

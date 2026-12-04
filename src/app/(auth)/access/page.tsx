@@ -7,6 +7,7 @@ import { checkAccess, getSessionUser } from "@/lib/server/session";
 import { emailRequestUrl, whatsappRequestUrl } from "@/config/contact";
 import InviteForm from "./InviteForm";
 import ClearOnBlocked from "./ClearOnBlocked";
+import JoinTeamCard from "./JoinTeamCard";
 
 export const metadata: Metadata = { title: "Access · Record Am" };
 export const dynamic = "force-dynamic";
@@ -59,6 +60,7 @@ export default async function AccessPage() {
           Email
         </ButtonLink>
       </div>
+      {status === "pending" && <JoinTeamCard />}
     </AuthShell>
   );
 }
