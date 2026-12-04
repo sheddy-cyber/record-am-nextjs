@@ -88,6 +88,12 @@ export const APP_ROUTES = [
   "/app/expenses/new",
   "/app/more",
   "/app/sync",
+  "/app/customers",
+  "/app/customers/view",
+  "/app/customers/edit",
+  "/app/suppliers",
+  "/app/suppliers/view",
+  "/app/suppliers/edit",
 ];
 
 export function registerServiceWorker() {

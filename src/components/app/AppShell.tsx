@@ -156,15 +156,16 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
 function Sidebar({ session }: { session: LocalSession }) {
   const pathname = usePathname();
+  const { includeCosts } = useBusiness();
   return (
-    <aside className="hidden lg:flex sticky top-0 h-dvh w-[264px] shrink-0 flex-col bg-ra-card border-r border-ra-line px-4 py-6 [--ra-icon-cut:var(--ra-paper-deep)]">
+    <aside className="hidden lg:flex sticky top-0 h-dvh overflow-y-auto w-[264px] shrink-0 flex-col bg-ra-card border-r border-ra-line px-4 py-6 [--ra-icon-cut:var(--ra-paper-deep)]">
       <Link href="/app" className="flex items-center gap-3 px-2 mb-6">
         <BrandMark size={34} />
         <span className="text-[17px] font-semibold tracking-[-0.3px]">Record Am</span>
       </Link>
       <BusinessBadge />
       <nav aria-label="Main" className="flex flex-col gap-1">
-        {SIDEBAR.map((item) => {
+        {SIDEBAR.filter((item) => !item.costs || includeCosts).map((item) => {
           const active = isActive(pathname, item.href);
           return (
             <Link

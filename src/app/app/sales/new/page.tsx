@@ -77,9 +77,15 @@ export default function NewSalePage() {
   const [editing, setEditing] = useState<SaleToEdit | null>(null);
   const [editProblem, setEditProblem] = useState<string | null>(null);
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("edit");
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("edit");
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (id) setEditId(id);
+    // "Record sale" from a customer's page fills them in.
+    else if (params.get("customer")) {
+      setCustomerName(params.get("customer") ?? "");
+      setCustomerPhone(params.get("phone") ?? "");
+    }
   }, []);
   const productsReady = !b.productsLoading;
   useEffect(() => {

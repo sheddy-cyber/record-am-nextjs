@@ -23,6 +23,14 @@ export interface OutboxItem extends Batch {
 }
 
 export const outboxDbName = (userId: string) => `record-am-outbox-${userId}`;
+
+/** The server refused a record; the message is already written for the person. */
+export class RecordRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RecordRefused";
+  }
+}
 /** Fired when a record was kept on this device to sync later (detail: its summary). */
 export const SAVED_OFFLINE_EVENT = "ra:saved-offline";
 
@@ -99,7 +107,8 @@ function describe(code: string, message: string, kind: string): string {
   if (code === "23503") return "Something this record refers to (a product, customer or debt) was deleted on another device.";
   if (code === "P0002") return kind === "sale_edit" ? "This sale was deleted on another device, so the changes couldn't be saved." : "The debt this payment was for no longer exists.";
   if (code === "22023" && message) return message.endsWith(".") ? message : `${message}.`;
-  if (code === "23505") return "A record with the same details already exists.";
+  // Duplicate names come with the phone's own wording ("You already have a customer called …").
+  if (code === "23505") return /already/i.test(message) && !/duplicate key/i.test(message) ? message : "A record with the same details already exists.";
   if (code === "22023" || code === "22P02") return "Some details in this record weren't valid.";
   return "The server couldn't save this record.";
 }
@@ -180,7 +189,7 @@ export async function saveRecord(
       announceDataChanged();
       return "synced";
     }
-    throw new Error(result === "retry" ? "You're offline, and this browser can't keep records offline." : typeof result === "object" ? result.failed : "Please sign in again.");
+    throw new RecordRefused(result === "retry" ? "You're offline, and this browser can't keep records offline." : typeof result === "object" ? result.failed : "Please sign in again.");
   }
   const item: OutboxItem = { ...batch, ...ctx, status: "pending", attempts: 0 };
   await idbPut(outboxDbName(ctx.userId), batch.id, item);
@@ -196,7 +205,7 @@ export async function saveRecord(
     await idbDelete(outboxDbName(ctx.userId), batch.id);
     await refresh(ctx.userId);
     announceDataChanged();
-    throw new Error(after.lastError ?? "The server couldn't save this record.");
+    throw new RecordRefused(after.lastError ?? "The server couldn't save this record.");
   }
   window.dispatchEvent(new CustomEvent(SAVED_OFFLINE_EVENT, { detail: batch.summary }));
   return "queued";
