@@ -2,16 +2,20 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
 import { StatementSheet, useQueryParam } from "@/components/app/People";
+import { PurchaseRow } from "@/components/app/PurchaseRow";
 import { EmptyRow, ListCard, LoadError, SavedCopyNote } from "@/components/app/records";
 import Sheet from "@/components/app/Sheet";
 import Icon from "@/components/ra/Icon";
-import { Badge, Button, ButtonLink, Notice } from "@/components/ra/ui";
+import { Button, ButtonLink, Notice } from "@/components/ra/ui";
 import { dbMessage } from "@/lib/client/db";
 import { dayOf, naira } from "@/lib/format";
+import { useOutbox } from "@/lib/data/outbox";
+import { overlayPurchases } from "@/lib/data/overlay";
 import { fetchSupplierDetail } from "@/lib/data/people";
+import { itemsSummary } from "@/lib/data/purchases";
 import { buildSupplierRemove, submitBatch } from "@/lib/data/save";
 import { useLoader } from "@/lib/data/useLoader";
 
@@ -21,20 +25,35 @@ export default function SupplierPage() {
   const router = useRouter();
   const id = useQueryParam("id");
   const detail = useLoader(id && b.includeCosts ? `supplier:${id}` : null, () => fetchSupplierDetail(id!, b.business.id));
+  const outbox = useOutbox();
   const [statement, setStatement] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const d = detail.data;
+  // Unsynced goods records from or to this supplier, laid over the server's.
+  const waiting = useMemo(
+    () => outbox.items.filter((i) => i.status === "pending" && i.businessId === b.business.id && i.meta?.purchase),
+    [outbox.items, b.business.id],
+  );
+  const purchases = useMemo(() => {
+    if (!d) return [];
+    const mine = waiting.filter((i) => i.meta!.purchase!.row.supplier_id === d.supplier.id || d.purchases.some((p) => p.id === i.meta!.purchase!.row.id));
+    return overlayPurchases(d.purchases, mine).filter((p) => p.supplier_id === d.supplier.id);
+  }, [d, waiting]);
+
   if (!b.includeCosts) return <Notice tone="info">Suppliers and purchases are for the owner and managers of this business.</Notice>;
   if (id === null) return <Missing />;
-  const d = detail.data;
   if (detail.error && !d) return <LoadError message="Couldn't load this supplier." onRetry={detail.reload} />;
   if (!d) return detail.data === null ? <Missing /> : <p className="text-[14px] text-ra-stone">Loading supplier…</p>;
   const s = d.supplier;
-  const owed = d.debts.reduce((sum, x) => sum + Number(x.balance), 0);
-  const bought = d.purchases.reduce((sum, p) => sum + Number(p.total_amount), 0);
-  const last = d.purchases[0]?.purchase_date || d.purchases[0]?.created_at;
+  const changed = new Set(waiting.map((i) => i.meta!.purchase!.row.id));
+  const owed =
+    d.debts.filter((x) => !x.purchase_id || !changed.has(x.purchase_id)).reduce((sum, x) => sum + Number(x.balance), 0) +
+    purchases.filter((p) => p.pending).reduce((sum, p) => sum + Number(p.amount_owed), 0);
+  const bought = purchases.reduce((sum, p) => sum + Number(p.total_amount), 0);
+  const last = purchases[0]?.purchase_date || purchases[0]?.created_at;
 
   const remove = async () => {
     setBusy(true);
@@ -69,10 +88,15 @@ export default function SupplierPage() {
         <p className="text-[34px] font-semibold tracking-[-1px] ra-num">{naira(bought)}</p>
         <div className="grid grid-cols-3 gap-2 mt-3">
           <Stat label="You owe" value={naira(owed)} red={owed > 0} />
-          <Stat label="Goods records" value={String(d.purchases.length)} />
+          <Stat label="Goods records" value={String(purchases.length)} />
           <Stat label="Last delivery" value={last ? dayOf(last) : "—"} />
         </div>
         <div className="flex flex-wrap gap-2 mt-4">
+          {b.canManageStock && (
+            <ButtonLink href={`/app/purchases/new?supplier=${s.id}`} icon="plus" size="sm">
+              Record goods
+            </ButtonLink>
+          )}
           {s.phone ? (
             <ButtonLink href={`tel:${s.phone.replace(/\s+/g, "")}`} variant="secondary" icon="phone" size="sm" external>
               Call
@@ -99,25 +123,19 @@ export default function SupplierPage() {
         </div>
       )}
 
-      <ListCard title="Goods bought" empty={d.purchases.length === 0 ? <EmptyRow text="No goods recorded from this supplier yet." /> : undefined}>
-        {d.purchases.map((p) => (
-          <li key={p.id} className="flex items-center gap-3 px-4 py-3.5 border-b border-ra-line-soft last:border-0">
-            <span className="w-10 h-10 rounded-[12px] bg-ra-paper-deep inline-flex items-center justify-center shrink-0">
-              <Icon name="box" size={19} />
-            </span>
-            <span className="flex-1 min-w-0">
-              <span className="block text-[15px] font-medium truncate">{p.items_summary}</span>
-              <span className="block text-[13px] text-ra-stone truncate">
-                {dayOf(p.purchase_date || p.created_at)} · {p.purchase_number}
-              </span>
-            </span>
-            <span className="text-right shrink-0">
-              <span className="block text-[15px] font-semibold ra-num">{naira(p.total_amount)}</span>
-              <span className="block mt-0.5">
-                {Number(p.amount_owed) > 0 ? <Badge tone="danger">Owe {naira(p.amount_owed)}</Badge> : <Badge tone="success">Paid</Badge>}
-              </span>
-            </span>
-          </li>
+      <ListCard
+        title="Goods bought"
+        action={
+          b.canManageStock ? (
+            <Link href={`/app/purchases/new?supplier=${s.id}`} className="text-[14px] font-medium text-ra-brand-text">
+              Record goods
+            </Link>
+          ) : undefined
+        }
+        empty={purchases.length === 0 ? <EmptyRow text="No goods recorded from this supplier yet." /> : undefined}
+      >
+        {purchases.map((p) => (
+          <PurchaseRow key={p.id} p={p} canEdit={b.canManageStock} hideSupplier />
         ))}
       </ListCard>
 
@@ -127,9 +145,9 @@ export default function SupplierPage() {
           person={s}
           totalTrade={bought}
           owed={owed}
-          lines={d.purchases.map((p) => ({
+          lines={purchases.map((p) => ({
             reference: p.purchase_number,
-            description: p.items_summary,
+            description: itemsSummary(p),
             date: p.purchase_date || p.created_at,
             total: Number(p.total_amount),
             paid: Number(p.amount_paid),

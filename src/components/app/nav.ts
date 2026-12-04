@@ -1,6 +1,6 @@
 import type { IconName } from "@/components/ra/Icon";
 
-export type NavItem = { href: string; label: string; icon: IconName; activeIcon: IconName; /** Only for roles that see costs. */ costs?: boolean };
+export type NavItem = { href: string; label: string; icon: IconName; activeIcon: IconName; /** Only for roles that see costs. */ costs?: boolean; /** Other screens that belong to this item. */ also?: string[] };
 
 /** Desktop sidebar: everything an owner uses daily. */
 export const SIDEBAR: NavItem[] = [
@@ -10,7 +10,7 @@ export const SIDEBAR: NavItem[] = [
   { href: "/app/debts", label: "Debts", icon: "credit-card", activeIcon: "credit-card-fill" },
   { href: "/app/expenses", label: "Expenses", icon: "minus-circle", activeIcon: "minus-circle-fill" },
   { href: "/app/customers", label: "Customers", icon: "users", activeIcon: "users" },
-  { href: "/app/suppliers", label: "Suppliers", icon: "truck", activeIcon: "truck", costs: true },
+  { href: "/app/suppliers", label: "Suppliers", icon: "truck", activeIcon: "truck", costs: true, also: ["/app/purchases"] },
   { href: "/app/more", label: "More", icon: "grid", activeIcon: "grid-fill" },
 ];
 
@@ -27,4 +27,4 @@ export const isActive = (pathname: string, href: string) =>
 
 /** Debts and Expenses live under More on phones, as in the app. */
 export const moreOwns = (pathname: string) =>
-  ["/app/more", "/app/debts", "/app/expenses", "/app/customers", "/app/suppliers", "/app/sync"].some((h) => isActive(pathname, h));
+  ["/app/more", "/app/debts", "/app/expenses", "/app/customers", "/app/suppliers", "/app/purchases", "/app/sync"].some((h) => isActive(pathname, h));

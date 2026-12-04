@@ -6,11 +6,12 @@
 // purchases and what is still owed. Row-level security decides what each
 // role sees (staff only see their own branch's sales and debts).
 import { db } from "@/lib/client/db";
+import { itemsSummary, PURCHASE_SELECT, toPurchaseRecord, type PurchaseRecord, type PurchaseRow } from "./purchases";
 import { buildCustomerStatement, type CustomerStatement } from "@/lib/shared/customerStatement";
 import { readForgivenTag } from "@/lib/shared/noteTags";
 import { paymentReceiptNumber } from "@/lib/shared/receiptFigures";
 import { isDebtForgiven } from "@/lib/shared/records";
-import type { Customer, CustomerDebt, Purchase, RevenueActivity, Supplier, SupplierDebt } from "@/lib/shared/types";
+import type { Customer, CustomerDebt, RevenueActivity, Supplier, SupplierDebt } from "@/lib/shared/types";
 
 export interface CustomerWithStats extends Customer {
   total_spent: number;
@@ -260,7 +261,7 @@ export async function fetchSuppliersWithStats(businessId: string): Promise<Suppl
 
 export interface SupplierDetail {
   supplier: Supplier;
-  purchases: (Omit<Purchase, "items"> & { items_summary: string })[];
+  purchases: (PurchaseRecord & { items_summary: string })[];
   debts: SupplierDebt[];
 }
 
@@ -269,7 +270,7 @@ export async function fetchSupplierDetail(supplierId: string, businessId: string
     db().from("suppliers").select("*").eq("id", supplierId).eq("business_id", businessId).maybeSingle(),
     db()
       .from("purchases")
-      .select("*, items:purchase_items(quantity, product:products(name))")
+      .select(PURCHASE_SELECT)
       .eq("business_id", businessId)
       .eq("supplier_id", supplierId)
       .order("purchase_date", { ascending: false })
@@ -280,13 +281,12 @@ export async function fetchSupplierDetail(supplierId: string, businessId: string
   if (s.error) throw s.error;
   if (p.error) throw p.error;
   if (!s.data) return null;
-  type Row = Omit<Purchase, "items"> & { items?: { quantity: number; product?: { name?: string } | null }[] };
   return {
     supplier: s.data as Supplier,
     debts: (d.data ?? []) as SupplierDebt[],
-    purchases: ((p.data ?? []) as Row[]).map((row) => ({
-      ...row,
-      items_summary: (row.items ?? []).map((i) => `${i.quantity}x ${i.product?.name ?? "Item"}`).join(", ") || "Goods",
-    })),
+    purchases: ((p.data ?? []) as PurchaseRow[]).map((row) => {
+      const r = toPurchaseRecord(row);
+      return { ...r, items_summary: itemsSummary(r) };
+    }),
   };
 }
