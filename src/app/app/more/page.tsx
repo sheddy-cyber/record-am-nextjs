@@ -9,6 +9,13 @@ import ThemeSwitch from "@/components/app/ThemeSwitch";
 import { InstallButton } from "@/components/app/Install";
 import { outboxCounts } from "@/components/app/SyncStatus";
 import { useOutbox } from "@/lib/data/outbox";
+import { useBusiness } from "@/components/app/Business";
+
+function SuppliersRow() {
+  const { includeCosts } = useBusiness();
+  if (!includeCosts) return null;
+  return <Row href="/app/suppliers" icon="truck" label="Suppliers" subtitle="Who you buy from and what you owe" />;
+}
 
 function SyncRow() {
   const { waiting, failed } = outboxCounts(useOutbox().items);
@@ -74,6 +81,11 @@ export default function MorePage() {
           <Row href="/app/debts" icon="credit-card" label="Customer debts" subtitle="Track customer balances and repayments" />
           <Row href="/app/expenses" icon="minus-circle" label="Expenses" subtitle="Rent, transport, salaries and more" />
           <SyncRow />
+        </Group>
+
+        <Group title="People">
+          <Row href="/app/customers" icon="users" label="Customers" subtitle="Contacts, purchases and balances" />
+          <SuppliersRow />
         </Group>
 
         <section>

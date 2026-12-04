@@ -35,6 +35,8 @@ export function db(): PostgrestClient {
 /** A readable message for a failed query, without database internals. */
 export function dbMessage(error: { message?: string; code?: string } | null | undefined, fallback = "Something went wrong. Please try again."): string {
   if (!error) return fallback;
+  // Refusals from the outbox are already worded for the person.
+  if ((error as { name?: string }).name === "RecordRefused" && error.message) return error.message;
   const m = (error.message ?? "").toLowerCase();
   if (m.includes("failed to fetch") || m.includes("network")) return "You appear to be offline. Check your connection and try again.";
   if (error.code === "42501" || m.includes("row-level security") || m.includes("permission denied"))

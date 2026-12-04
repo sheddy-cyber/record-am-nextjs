@@ -42,6 +42,8 @@ export interface BatchMeta {
   saleDebt?: { saleId: string; remove?: boolean; balance?: number; original?: number };
   /** A deleted payment's amount going back onto its debt. */
   debtRestore?: { debtId: string; amount: number; saleId?: string };
+  /** A customer or supplier added, changed or removed (lists show it while it waits). */
+  person?: { kind: "customer" | "supplier"; row: Record<string, unknown>; removed?: boolean };
 }
 
 const stepRow = (steps: Step[], table: string) =>
@@ -816,5 +818,87 @@ export function buildRepaymentDelete(a: RevenueActivity): Batch {
       dash: { sales: today ? -amount : 0, count: today ? -1 : 0, owed: amount },
       debtRestore: a.debt_id ? { debtId: a.debt_id, amount, saleId: a.sale_id } : undefined,
     },
+  };
+}
+
+// ─── Customers and suppliers (as the phone's customer and supplier forms) ──
+
+export interface PersonInput {
+  /** Set when changing an existing customer or supplier. */
+  id?: string;
+  businessId: string;
+  name: string;
+  phone: string;
+  email: string;
+  address: string;
+  notes: string;
+}
+
+function personRow(p: PersonInput, name: string) {
+  const timestamp = nowIso();
+  return {
+    id: p.id ?? newId(),
+    business_id: p.businessId,
+    name,
+    phone: p.phone.trim() || null,
+    email: p.email.trim() || null,
+    address: p.address.trim() || null,
+    notes: p.notes.trim() || null,
+    ...(p.id ? {} : { created_at: timestamp }),
+    updated_at: timestamp,
+  };
+}
+
+/** Adds or changes a customer. The server refuses a name another active customer already uses. */
+export function buildCustomerSave(p: PersonInput): Batch & { personId: string } {
+  const name = tidyCustomerName(p.name);
+  if (!name) throw new Error("Add the customer's name.");
+  const row = personRow(p, name);
+  return {
+    id: newId(),
+    kind: "customer_save",
+    steps: [{ op: "customer_save", row }],
+    summary: `${name} ${p.id ? "updated" : "added"}`,
+    createdAt: nowIso(),
+    personId: row.id,
+    meta: { person: { kind: "customer", row } },
+  };
+}
+
+export function buildCustomerRemove(id: string, name: string): Batch {
+  return {
+    id: newId(),
+    kind: "customer_remove",
+    steps: [{ op: "customer_remove", id }],
+    summary: `${name} removed`,
+    createdAt: nowIso(),
+    meta: { person: { kind: "customer", row: { id }, removed: true } },
+  };
+}
+
+/** Adds or changes a supplier. The server refuses a name another active supplier already uses. */
+export function buildSupplierSave(p: PersonInput): Batch & { personId: string } {
+  const name = p.name.trim().replace(/\s+/g, " ");
+  if (!name) throw new Error("Supplier name is required.");
+  const row = personRow(p, name);
+  return {
+    id: newId(),
+    kind: "supplier_save",
+    steps: [{ op: "supplier_save", row }],
+    summary: `${name} ${p.id ? "updated" : "added"}`,
+    createdAt: nowIso(),
+    personId: row.id,
+    meta: { person: { kind: "supplier", row } },
+  };
+}
+
+export function buildSupplierRemove(id: string, name: string): Batch {
+  return {
+    id: newId(),
+    kind: "supplier_remove",
+    steps: [{ op: "supplier_remove", id }],
+    summary: `${name} removed`,
+    createdAt: nowIso(),
+    meta: { person: { kind: "supplier", row: { id }, removed: true } },
   };
 }

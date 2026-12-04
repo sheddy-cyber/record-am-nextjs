@@ -173,3 +173,16 @@ export function overlayExpenses(expenses: Expense[], items: OutboxItem[], fromDa
   if (pending.length === 0) return expenses;
   return [...pending, ...expenses].sort((a, b) => b.expense_date.localeCompare(a.expense_date) || b.created_at.localeCompare(a.created_at));
 }
+
+/** Customers or suppliers with unsynced additions, changes and removals applied. */
+export function overlayPeople<T extends { id: string; name: string }>(list: T[], items: OutboxItem[], kind: "customer" | "supplier", blank: Omit<T, "id" | "name">): (T & { pending?: boolean })[] {
+  const changes = items.map((i) => i.meta?.person).filter((p) => p && p.kind === kind);
+  if (changes.length === 0) return list;
+  const byId = new Map<string, T & { pending?: boolean }>(list.map((x) => [x.id, { ...x }]));
+  for (const p of changes) {
+    const id = String(p!.row.id);
+    if (p!.removed) byId.delete(id);
+    else byId.set(id, { ...blank, ...(byId.get(id) ?? {}), ...(p!.row as Partial<T>), pending: true } as T & { pending?: boolean });
+  }
+  return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
