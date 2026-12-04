@@ -1269,3 +1269,86 @@ export function buildProductRemove(product: Pick<Product, "id" | "name" | "busin
     createdAt: nowIso(),
   };
 }
+
+// ─── Team, branches, business settings and profile ─────────────────────────
+// Changes an owner or manager makes from the settings screens. The server
+// checks every one with the same rules the phone relies on.
+
+const adminBatch = (kind: string, steps: Step[], summary: string): Batch => ({ id: newId(), kind, steps, summary, createdAt: nowIso() });
+
+/** A team member's details, role and branch (the phone's team member screen). */
+export function buildMemberSave(input: {
+  businessId: string;
+  memberId: string;
+  userId: string;
+  fullName: string;
+  phone: string;
+  role?: "manager" | "cashier" | "auditor";
+  branchId?: string;
+}): Batch {
+  const name = input.fullName.trim().replace(/\s+/g, " ");
+  if (!name) throw new Error("Enter this person's full name.");
+  const steps: Step[] = [{ op: "member_profile", business_id: input.businessId, user_id: input.userId, full_name: name, phone: input.phone.trim() }];
+  if (input.role || input.branchId) steps.push({ op: "member_update", member_id: input.memberId, role: input.role ?? null, branch_id: input.branchId ?? null });
+  return adminBatch("member_update", steps, "Changes saved");
+}
+
+export const buildMemberRemove = (memberId: string, name: string) => adminBatch("member_remove", [{ op: "member_remove", member_id: memberId }], `${name} removed from the team`);
+
+export const buildOwnershipTransfer = (businessId: string, userId: string, name: string) =>
+  adminBatch("ownership_transfer", [{ op: "ownership_transfer", business_id: businessId, user_id: userId }], `${name} is now the owner`);
+
+export function buildBranchSave(input: { id?: string; businessId: string; name: string; address: string; phone: string; makeMain: boolean }): Batch & { branchId: string } {
+  const name = input.name.trim().replace(/\s+/g, " ");
+  if (!name) throw new Error("Give the branch a name your team will recognise, like “Yaba” or “Main market”.");
+  const id = input.id ?? newId();
+  return {
+    ...adminBatch("branch_save", [{ op: "branch_save", row: { id, business_id: input.businessId, name, address: input.address.trim(), phone: input.phone.trim(), is_main: input.makeMain } }], input.id ? "Branch updated" : `${name} added`),
+    branchId: id,
+  };
+}
+
+export const buildBranchOpen = (branchId: string, open: boolean, name: string) =>
+  adminBatch("branch_open", [{ op: "branch_open", branch_id: branchId, open }], open ? `${name} reopened` : `${name} closed`);
+
+export const buildBranchMain = (businessId: string, branchId: string, name: string) =>
+  adminBatch("branch_main", [{ op: "branch_main", business_id: businessId, branch_id: branchId }], `${name} is now your main branch`);
+
+export const buildBranchDelete = (businessId: string, branchId: string, name: string) =>
+  adminBatch("branch_delete", [{ op: "branch_delete", business_id: businessId, branch_id: branchId }], `${name} deleted`);
+
+export function buildStockTransfer(input: { businessId: string; productId: string; fromBranchId: string; toBranchId: string; quantity: number; notes: string; productName: string }): Batch {
+  if (!(input.quantity > 0)) throw new Error("Enter how many to move.");
+  if (input.fromBranchId === input.toBranchId) throw new Error("Choose two different branches.");
+  return adminBatch(
+    "stock_transfer",
+    [
+      {
+        op: "stock_transfer",
+        business_id: input.businessId,
+        product_id: input.productId,
+        from_branch_id: input.fromBranchId,
+        to_branch_id: input.toBranchId,
+        quantity: round(input.quantity),
+        notes: input.notes.trim(),
+      },
+    ],
+    `${input.quantity} ${input.productName} moved`,
+  );
+}
+
+export function buildBusinessUpdate(input: { id: string; name: string; type: string; phone: string; address: string; taxRate: number }): Batch {
+  const name = input.name.trim().replace(/\s+/g, " ");
+  if (!name) throw new Error("Business name is required.");
+  return adminBatch(
+    "business_update",
+    [{ op: "business_update", row: { id: input.id, name, type: input.type, phone: input.phone.trim(), address: input.address.trim(), tax_rate: Math.max(0, Math.min(100, round(input.taxRate))) } }],
+    "Business settings saved",
+  );
+}
+
+export function buildProfileUpdate(fullName: string, phone: string): Batch {
+  const name = fullName.trim().replace(/\s+/g, " ");
+  if (!name) throw new Error("Name is required.");
+  return adminBatch("profile_update", [{ op: "profile_update", full_name: name, phone: phone.trim() }], "Profile updated");
+}

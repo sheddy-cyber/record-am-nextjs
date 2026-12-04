@@ -33,6 +33,21 @@ function BalanceRow() {
   );
 }
 
+function BusinessRows() {
+  const { role, branches, branch, business } = useBusiness();
+  const manager = role === "owner" || role === "manager";
+  return (
+    <>
+      <Row href="/app/profile" icon="users" label="My profile" subtitle="Your details and password" />
+      {role === "owner" && (
+        <Row href="/app/branches" icon="home" label="Branches" subtitle={`${branches.length} ${branches.length === 1 ? "branch" : "branches"} · working in ${branch.name}`} />
+      )}
+      {manager && <Row href="/app/team" icon="users" label="Team" subtitle="Roles, staff IDs and branches" />}
+      {manager && <Row href="/app/settings" icon="sliders" label="Business settings" subtitle={business.name} />}
+    </>
+  );
+}
+
 function SyncRow() {
   const { waiting, failed } = outboxCounts(useOutbox().items);
   const subtitle = failed
@@ -106,6 +121,10 @@ export default function MorePage() {
         <Group title="People">
           <Row href="/app/customers" icon="users" label="Customers" subtitle="Contacts, purchases and balances" />
           <SuppliersRow />
+        </Group>
+
+        <Group title="Business">
+          <BusinessRows />
         </Group>
 
         <section>

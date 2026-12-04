@@ -36,6 +36,8 @@ interface BusinessValue extends BusinessContext {
   productsError: string | null;
   reloadProducts: () => Promise<void>;
   switchBranch: (branchId: string) => void;
+  /** Reads the business, branches and role again (after a settings change). */
+  reloadContext: () => Promise<void>;
 }
 
 const BusinessCtx = createContext<BusinessValue | null>(null);
@@ -169,6 +171,7 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
         productsError: products.error,
         reloadProducts: products.reload,
         switchBranch,
+        reloadContext: load,
       }}
     >
       {children}

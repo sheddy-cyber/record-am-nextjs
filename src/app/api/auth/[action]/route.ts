@@ -1,3 +1,4 @@
+import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { friendlyAuthError, isValidEmail, normaliseEmail, passwordProblem } from "@/lib/authRules";
 import { supabaseForRequest } from "@/lib/server/supabaseServer";
@@ -5,6 +6,7 @@ import { supabaseAdmin } from "@/lib/server/supabaseAdmin";
 import { apiError, checkAccess, getSessionUser, isAdmin, sameOrigin } from "@/lib/server/session";
 import { withinLimits, visitorKey } from "@/lib/server/rateLimit";
 import { hashInviteCode, normaliseInviteCode } from "@/lib/server/invites";
+import { serverEnv } from "@/lib/server/env";
 
 type Body = Record<string, unknown>;
 const str = (body: Body, key: string, max = 200) =>
@@ -157,6 +159,27 @@ export async function POST(request: Request, ctx: RouteContext<"/api/auth/[actio
         const { error } = await supabase.auth.updateUser({ password });
         if (error) return apiError(400, "reset_failed", friendlyAuthError(error));
         return ok({ next: await destinationFor(user.id) });
+      }
+
+      case "password": {
+        // "Update password" on My Profile. The current password is checked
+        // first, so a browser left signed in can't be used to take the account.
+        const user = await getSessionUser();
+        if (!user?.email) return apiError(401, "signed_out", "Please sign in.");
+        if (!(await withinLimits([{ key: `password:user:${user.id}`, limit: 5, windowSeconds: 900 }]))) return tooMany();
+        const current = typeof body.current === "string" ? body.current : "";
+        const password = typeof body.password === "string" ? body.password : "";
+        if (!current) return apiError(400, "invalid", "Enter your current password.");
+        const problem = passwordProblem(password);
+        if (problem) return apiError(400, "weak_password", problem);
+        if (password === current) return apiError(400, "same_password", "Choose a password different from your current one.");
+        const check = createClient(serverEnv.supabaseUrl, serverEnv.supabaseAnonKey, { auth: { persistSession: false, autoRefreshToken: false } });
+        const signIn = await check.auth.signInWithPassword({ email: user.email, password: current });
+        if (signIn.error) return apiError(400, "wrong_password", "Your current password isn't right.");
+        await check.auth.signOut({ scope: "local" }).catch(() => undefined);
+        const { error } = await supabase.auth.updateUser({ password });
+        if (error) return apiError(400, "update_failed", friendlyAuthError(error));
+        return ok();
       }
 
       case "logout": {
