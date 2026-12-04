@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
 import { PageHeader } from "@/components/app/Page";
+import { SupplierTabs } from "@/components/app/People";
 import { EmptyRow, LoadError, SavedCopyNote } from "@/components/app/records";
 import Icon from "@/components/ra/Icon";
 import { Badge, ButtonLink, Notice, inputClass } from "@/components/ra/ui";
@@ -59,6 +60,7 @@ export default function SuppliersPage() {
           ) : undefined
         }
       />
+      <SupplierTabs active="suppliers" />
       <div className="relative max-w-[420px] mb-5">
         <Icon name="search" size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-ra-stone" />
         <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name or phone" aria-label="Search suppliers" className={`${inputClass} pl-11`} />

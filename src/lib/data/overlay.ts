@@ -8,6 +8,7 @@
 // both from the server and from the device.
 import type { CustomerDebt, Expense, Product, RevenueActivity } from "@/lib/shared/types";
 import type { OutboxItem } from "./outbox";
+import type { PurchaseRecord } from "./purchases";
 import type { Dashboard } from "./queries";
 
 export type ShownActivity = RevenueActivity & { pending?: boolean };
@@ -185,4 +186,16 @@ export function overlayPeople<T extends { id: string; name: string }>(list: T[],
     else byId.set(id, { ...blank, ...(byId.get(id) ?? {}), ...(p!.row as Partial<T>), pending: true } as T & { pending?: boolean });
   }
   return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Goods bought with unsynced records, changes and deletions applied, newest first. */
+export function overlayPurchases(list: PurchaseRecord[], items: OutboxItem[]): PurchaseRecord[] {
+  const changes = items.map((i) => i.meta?.purchase).filter(Boolean);
+  if (changes.length === 0) return list;
+  const byId = new Map(list.map((p) => [p.id, p]));
+  for (const c of changes) {
+    if (c!.removed) byId.delete(c!.row.id);
+    else byId.set(c!.row.id, { ...c!.row, pending: true });
+  }
+  return [...byId.values()].sort((a, b) => (b.purchase_date || "").localeCompare(a.purchase_date || "") || b.created_at.localeCompare(a.created_at));
 }

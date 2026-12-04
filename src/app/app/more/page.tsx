@@ -14,7 +14,12 @@ import { useBusiness } from "@/components/app/Business";
 function SuppliersRow() {
   const { includeCosts } = useBusiness();
   if (!includeCosts) return null;
-  return <Row href="/app/suppliers" icon="truck" label="Suppliers" subtitle="Who you buy from and what you owe" />;
+  return (
+    <>
+      <Row href="/app/suppliers" icon="truck" label="Suppliers" subtitle="Who you buy from and what you owe" />
+      <Row href="/app/purchases" icon="box" label="Goods bought" subtitle="What you bought into stock and what it cost" />
+    </>
+  );
 }
 
 function SyncRow() {

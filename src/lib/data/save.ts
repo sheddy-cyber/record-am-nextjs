@@ -11,6 +11,7 @@ import { findCustomerByName, tidyCustomerName } from "@/lib/shared/customerNames
 import { createAltUnitNote, formatMixedPaymentNote, getSaleUnitOption } from "@/lib/shared/records";
 import type { CartItem, Customer, CustomerDebt, Expense, PaymentMethod, PaymentStatus, Product, RevenueActivity, Supplier } from "@/lib/shared/types";
 import { saveRecord } from "./outbox";
+import type { PurchaseRecord } from "./purchases";
 import { localDateString } from "./queries";
 
 export type Step = Record<string, unknown> & { op: string };
@@ -33,7 +34,7 @@ export interface BatchMeta {
   payment?: { debtId: string; amount: number };
   expense?: Expense;
   /** A record on the server this one changes or removes: hidden from lists while waiting. */
-  replaces?: { kind: "sale" | "debt_repayment"; id: string };
+  replaces?: { kind: "sale" | "debt_repayment" | "purchase"; id: string };
   /** Best guess at stock changes the server will make (edits and deletions work them out there). */
   stockDeltas?: { product_id: string; branch_id: string; delta: number }[];
   /** Changes to today's figures, when they can't be read off `activity` (edits and deletions). */
@@ -44,6 +45,8 @@ export interface BatchMeta {
   debtRestore?: { debtId: string; amount: number; saleId?: string };
   /** A customer or supplier added, changed or removed (lists show it while it waits). */
   person?: { kind: "customer" | "supplier"; row: Record<string, unknown>; removed?: boolean };
+  /** Goods bought, recorded, changed or deleted. */
+  purchase?: { row: PurchaseRecord; removed?: boolean };
 }
 
 const stepRow = (steps: Step[], table: string) =>
@@ -900,5 +903,163 @@ export function buildSupplierRemove(id: string, name: string): Batch {
     summary: `${name} removed`,
     createdAt: nowIso(),
     meta: { person: { kind: "supplier", row: { id }, removed: true } },
+  };
+}
+
+// ─── Goods bought (as the phone's record-purchase screen) ──────────────────
+
+export interface PurchaseLineInput {
+  /** A product already in the catalogue. */
+  product?: Pick<Product, "id" | "name" | "unit" | "is_service">;
+  /** A product typed into the purchase: added to the catalogue with no stock. */
+  newProduct?: { name: string; unit: string; selling_price: number };
+  quantity: number;
+  unitCost: number;
+}
+
+/** Same sums as the phone's calculatePurchaseTotals. */
+export function purchaseTotals(lines: Pick<PurchaseLineInput, "quantity" | "unitCost">[], discount: number, paid: number) {
+  const subtotal = round(lines.reduce((s, l) => s + round(l.quantity * l.unitCost), 0));
+  const discountAmount = Math.max(0, round(discount));
+  const totalAmount = Math.max(0, round(subtotal - discountAmount));
+  const amountPaid = Math.max(0, Math.min(totalAmount, round(paid)));
+  const amountOwed = Math.max(0, round(totalAmount - amountPaid));
+  const paymentStatus: PaymentStatus = amountPaid >= totalAmount ? "paid" : amountPaid > 0 ? "partial" : "credit";
+  return { subtotal, discountAmount, totalAmount, amountPaid, amountOwed, paymentStatus };
+}
+
+export interface PurchaseSaveInput {
+  businessId: string;
+  branchId: string;
+  userId: string;
+  /** The purchase being changed, if any. */
+  existing?: PurchaseRecord;
+  supplierName: string;
+  suppliers: Supplier[];
+  lines: PurchaseLineInput[];
+  discount: number;
+  amountPaid: number;
+  notes: string;
+  purchaseDate: string;
+}
+
+const supplierKey = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * Records or changes goods bought. The server adds new products, moves stock
+ * by the difference, updates costs and keeps the supplier debt in step, from
+ * what it holds when the record arrives (web_save_purchase).
+ */
+export function buildPurchaseSave(input: PurchaseSaveInput): Batch & { purchaseId: string } {
+  const timestamp = nowIso();
+  const totals = purchaseTotals(input.lines, input.discount, input.amountPaid);
+  if (input.lines.length === 0) throw new Error("Add at least one item before saving this purchase.");
+  if (input.lines.some((l) => !(l.quantity > 0))) throw new Error("Each item needs a quantity above zero.");
+  if (input.lines.some((l) => !(l.unitCost >= 0))) throw new Error("Each item needs a valid cost.");
+  if (input.discount > totals.subtotal) throw new Error("Discount cannot be greater than the subtotal.");
+
+  const steps: Step[] = [];
+  const typed = input.supplierName.trim().replace(/\s+/g, " ");
+  let supplierId: string | null = null;
+  let supplierName: string | null = null;
+  if (typed) {
+    const known = input.suppliers.find((s) => !s.merged_into_id && supplierKey(s.name) === supplierKey(typed));
+    supplierId = known?.id ?? newId();
+    supplierName = known?.name ?? typed;
+    // A new name is a new supplier (the server reuses one with the same name).
+    if (!known) steps.push({ op: "supplier", row: { id: supplierId, business_id: input.businessId, name: typed, is_active: true, created_at: timestamp, updated_at: timestamp } });
+  }
+  if (!supplierId && totals.amountOwed > 0) throw new Error("Add the supplier you owe, or mark the purchase as paid in full.");
+
+  const purchaseId = input.existing?.id ?? newId();
+  // Numbered on the device, as the phone does (OFF-PUR-…), so numbers never repeat.
+  const number = input.existing?.purchase_number ?? purchaseNumber();
+  const items = input.lines.map((l) => ({
+    id: newId(),
+    product_id: l.product?.id ?? newId(),
+    ...(l.newProduct ? { new_product: { name: l.newProduct.name.trim().replace(/\s+/g, " "), unit: l.newProduct.unit.trim() || "piece", selling_price: round(l.newProduct.selling_price) } } : {}),
+    quantity: round(l.quantity),
+    unit_cost: round(l.unitCost),
+  }));
+  const row = {
+    id: purchaseId,
+    business_id: input.businessId,
+    branch_id: input.existing?.branch_id ?? input.branchId,
+    supplier_id: supplierId,
+    purchase_number: number,
+    discount_amount: totals.discountAmount,
+    amount_paid: totals.amountPaid,
+    notes: input.notes.trim() || null,
+    purchase_date: input.purchaseDate,
+    created_at: input.existing?.created_at ?? timestamp,
+  };
+  steps.push({ op: "purchase_save", row, items });
+
+  // How it shows while it waits, and the stock change to expect.
+  const shown: PurchaseRecord = {
+    id: purchaseId,
+    business_id: input.businessId,
+    branch_id: row.branch_id,
+    supplier_id: supplierId ?? undefined,
+    supplier_name: supplierName,
+    purchase_number: number,
+    total_amount: totals.totalAmount,
+    discount_amount: totals.discountAmount,
+    amount_paid: totals.amountPaid,
+    amount_owed: totals.amountOwed,
+    payment_status: totals.paymentStatus,
+    notes: row.notes ?? undefined,
+    purchase_date: input.purchaseDate,
+    recorded_by: input.existing?.recorded_by ?? input.userId,
+    created_at: row.created_at,
+    updated_at: timestamp,
+    items: input.lines.map((l, i) => ({
+      id: items[i].id,
+      product_id: items[i].product_id,
+      quantity: items[i].quantity,
+      unit_cost: items[i].unit_cost,
+      total_cost: round(items[i].quantity * items[i].unit_cost),
+      product_name: l.product?.name ?? l.newProduct?.name ?? "Item",
+      unit: l.product?.unit ?? l.newProduct?.unit ?? "piece",
+    })),
+    pending: true,
+  };
+  // Stock moves by the difference per product (services hold no stock).
+  const services = new Set(input.lines.filter((l) => l.product?.is_service).map((l) => l.product!.id));
+  const delta = new Map<string, number>();
+  const move = (id: string, by: number) => !services.has(id) && delta.set(id, round((delta.get(id) ?? 0) + by));
+  for (const l of input.lines) if (l.product) move(l.product.id, l.quantity);
+  for (const i of input.existing?.items ?? []) move(i.product_id, -i.quantity);
+
+  const what = supplierName ? ` from ${supplierName}` : "";
+  return {
+    id: newId(),
+    kind: input.existing ? "purchase_edit" : "purchase",
+    steps,
+    summary: input.existing ? `Goods record ${input.existing.purchase_number} updated` : `Goods recorded${what}`,
+    createdAt: timestamp,
+    purchaseId,
+    meta: {
+      purchase: { row: shown },
+      ...(input.existing ? { replaces: { kind: "purchase" as const, id: purchaseId } } : {}),
+      stockDeltas: [...delta].filter(([, d]) => d !== 0).map(([product_id, d]) => ({ product_id, branch_id: row.branch_id, delta: d })),
+    },
+  };
+}
+
+/** The phone's "Delete goods record": the purchase, its supplier debt and the stock it added go together. */
+export function buildPurchaseDelete(p: PurchaseRecord, products: Pick<Product, "id" | "is_service">[]): Batch {
+  const service = new Set(products.filter((x) => x.is_service).map((x) => x.id));
+  return {
+    id: newId(),
+    kind: "purchase_delete",
+    steps: [{ op: "purchase_delete", purchase_id: p.id }],
+    summary: `Goods record ${p.purchase_number} deleted`,
+    createdAt: nowIso(),
+    meta: {
+      purchase: { row: p, removed: true },
+      replaces: { kind: "purchase", id: p.id },
+      stockDeltas: p.items.filter((i) => !service.has(i.product_id)).map((i) => ({ product_id: i.product_id, branch_id: p.branch_id, delta: -i.quantity })),
+    },
   };
 }

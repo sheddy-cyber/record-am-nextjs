@@ -3,6 +3,7 @@
 // Shared by the Customers and Suppliers screens: the add/edit form (as the
 // phone's customer-create/-edit and supplier-create/-edit) and the printable
 // statement (as the phone's lib/reports.ts counterparty statement).
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
 import Sheet from "@/components/app/Sheet";
@@ -21,6 +22,25 @@ export function useQueryParam(name: string): string | null | undefined {
     setValue(new URLSearchParams(window.location.search).get(name));
   }, [name]);
   return value;
+}
+
+/** Suppliers | Goods bought, as the phone's segmented Suppliers screen. */
+export function SupplierTabs({ active }: { active: "suppliers" | "purchases" }) {
+  const tab = (href: string, label: string, on: boolean) => (
+    <Link
+      href={href}
+      aria-current={on ? "page" : undefined}
+      className={`flex-1 h-10 inline-flex items-center justify-center rounded-[11px] text-[14px] font-medium transition-colors ${on ? "bg-ra-card text-ra-ink shadow-[0_1px_2px_rgba(0,18,25,0.08)]" : "text-ra-graphite hover:text-ra-ink"}`}
+    >
+      {label}
+    </Link>
+  );
+  return (
+    <nav aria-label="Suppliers and goods bought" className="flex gap-1 p-1 rounded-[14px] bg-ra-paper-deep max-w-[420px] mb-5">
+      {tab("/app/suppliers", "Suppliers", active === "suppliers")}
+      {tab("/app/purchases", "Goods bought", active === "purchases")}
+    </nav>
+  );
 }
 
 export interface PersonDraft {

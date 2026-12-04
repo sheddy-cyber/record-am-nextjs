@@ -92,6 +92,8 @@ export const APP_ROUTES = [
   "/app/customers/view",
   "/app/customers/edit",
   "/app/suppliers",
+  "/app/purchases",
+  "/app/purchases/new",
   "/app/suppliers/view",
   "/app/suppliers/edit",
 ];

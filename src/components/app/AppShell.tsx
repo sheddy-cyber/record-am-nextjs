@@ -166,7 +166,7 @@ function Sidebar({ session }: { session: LocalSession }) {
       <BusinessBadge />
       <nav aria-label="Main" className="flex flex-col gap-1">
         {SIDEBAR.filter((item) => !item.costs || includeCosts).map((item) => {
-          const active = isActive(pathname, item.href);
+          const active = isActive(pathname, item.href) || (item.also ?? []).some((h) => isActive(pathname, h));
           return (
             <Link
               key={item.href}
