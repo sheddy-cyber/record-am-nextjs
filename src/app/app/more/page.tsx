@@ -27,6 +27,7 @@ function BalanceRow() {
   return (
     <>
       {role === "owner" && <Row href="/app/analytics" icon="bar-chart" label="Analytics" subtitle="Trends, profit and best sellers" />}
+      <Row href="/app/stock/history" icon="clock" label="Stock history" subtitle="Every stock movement: sales, restocks, changes and damage" />
       <Row href="/app/balance" icon="sliders" label="Daily balance" subtitle={includeCosts ? "Cash reconciliation, profit and day close" : "End of day register and sales reconciliation"} />
     </>
   );

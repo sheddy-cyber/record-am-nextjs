@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
@@ -13,7 +14,7 @@ import { Badge, Button, ButtonLink, Field, Notice, inputClass } from "@/componen
 import { dbMessage } from "@/lib/client/db";
 import { count, naira, parseAmount } from "@/lib/format";
 import { branchStock, fetchSuppliers } from "@/lib/data/queries";
-import { buildRestock, costAfterRestock, purchaseProblem, submitBatch, type CostStrategy, type PurchaseChoice } from "@/lib/data/save";
+import { buildProductRemove, buildRestock, costAfterRestock, purchaseProblem, submitBatch, type CostStrategy, type PurchaseChoice } from "@/lib/data/save";
 import { useLoader } from "@/lib/data/useLoader";
 import type { Product } from "@/lib/shared/types";
 
@@ -33,6 +34,8 @@ function Stock() {
   const [filter, setFilter] = useState<Filter>(params.get("filter") === "alerts" ? "alerts" : "all");
   const [query, setQuery] = useState("");
   const [restocking, setRestocking] = useState<Product | null>(null);
+  const [managing, setManaging] = useState<Product | null>(null);
+  const [deleting, setDeleting] = useState<Product | null>(null);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -64,11 +67,21 @@ function Stock() {
         title="Stock"
         subtitle={`${totals.units} products · ${b.includeCosts ? "worth" : "selling value"} ${naira(totals.worth)}`}
         actions={
-          b.canManageStock ? (
-            <ButtonLink href="/app/stock/new" icon="plus">
-              Add product
+          <>
+            <ButtonLink href="/app/stock/history" variant="secondary" icon="clock">
+              History
             </ButtonLink>
-          ) : undefined
+            {b.canManageStock && (
+              <ButtonLink href="/app/stock/damage" variant="secondary" icon="alert-triangle">
+                Damaged goods
+              </ButtonLink>
+            )}
+            {b.canManageStock && (
+              <ButtonLink href="/app/stock/new" icon="plus">
+                Add product
+              </ButtonLink>
+            )}
+          </>
         }
       />
       <div className="flex flex-col sm:flex-row gap-3 mb-5">
@@ -106,7 +119,9 @@ function Stock() {
             return (
               <li key={p.id} className="grid grid-cols-[1fr_auto] md:grid-cols-[minmax(0,1fr)_84px_108px_108px_auto] gap-x-3 gap-y-1 items-center px-4 py-3 border-b border-ra-line-soft last:border-0">
                 <span className="min-w-0">
-                  <span className="block text-[15px] font-medium truncate">{p.name}</span>
+                  <button type="button" onClick={() => setManaging(p)} className="block max-w-full text-left text-[15px] font-medium truncate hover:underline underline-offset-2">
+                    {p.name}
+                  </button>
                   <span className="block text-[12.5px] text-ra-stone truncate">
                     {p.category?.name ? `${p.category.name} · ` : ""}
                     {p.unit}
@@ -129,11 +144,16 @@ function Stock() {
                     {naira(p.selling_price)}
                     {b.includeCosts ? ` · cost ${naira(p.cost_price)}` : ""}
                   </span>
-                  {b.canManageStock && !p.is_service && (
-                    <Button size="sm" variant="tinted" icon="plus" className="ml-auto md:ml-0" onClick={() => setRestocking(p)}>
-                      Restock
-                    </Button>
-                  )}
+                  <span className="ml-auto md:ml-0 flex items-center gap-1.5">
+                    {b.canManageStock && !p.is_service && (
+                      <Button size="sm" variant="tinted" icon="plus" onClick={() => setRestocking(p)}>
+                        Restock
+                      </Button>
+                    )}
+                    <button type="button" aria-label={`Manage ${p.name}`} onClick={() => setManaging(p)} className="w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-ra-graphite hover:bg-ra-wash">
+                      <Icon name="more" size={18} />
+                    </button>
+                  </span>
                 </span>
               </li>
             );
@@ -142,6 +162,15 @@ function Stock() {
       </div>
 
       {restocking && <RestockSheet product={restocking} onClose={() => setRestocking(null)} />}
+      {managing && (
+        <ManageSheet
+          product={managing}
+          onClose={() => setManaging(null)}
+          onRestock={() => { setRestocking(managing); setManaging(null); }}
+          onDelete={() => { setDeleting(managing); setManaging(null); }}
+        />
+      )}
+      {deleting && <DeleteSheet product={deleting} onClose={() => setDeleting(null)} />}
     </>
   );
 }
@@ -235,6 +264,76 @@ function RestockSheet({ product, onClose }: { product: Product; onClose: () => v
           <Icon name="info" size={14} /> Stock is added on the server, so sales on other devices still count.
         </p>
       </form>
+    </Sheet>
+  );
+}
+
+/** The phone's product options: restock, update stock and pricing, record damage, delete. */
+function ManageSheet({ product, onClose, onRestock, onDelete }: { product: Product; onClose: () => void; onRestock: () => void; onDelete: () => void }) {
+  const b = useBusiness();
+  const stock = branchStock(product, b.branch.id);
+  const row = "w-full flex items-center gap-3 px-4 py-3.5 text-left text-[15px] hover:bg-ra-wash border-b border-ra-line-soft last:border-0";
+  return (
+    <Sheet title={product.name} onClose={onClose}>
+      <p className="text-[14px] text-ra-stone -mt-2 mb-4">
+        {product.is_service ? "Service" : `${count(stock)} ${product.unit} in stock at ${b.branch.name}`} · sells for {naira(product.selling_price)}
+      </p>
+      <div className="rounded-[16px] border border-ra-line overflow-hidden">
+        {b.canManageStock && !product.is_service && (
+          <button type="button" className={row} onClick={onRestock}>
+            <Icon name="plus" size={19} /> Restock
+          </button>
+        )}
+        <ButtonRow href={`/app/stock/edit?id=${product.id}`} icon="edit" label="Update stock and pricing" />
+        {b.canManageStock && !product.is_service && <ButtonRow href={`/app/stock/damage?id=${product.id}`} icon="alert-triangle" label="Record damaged stock" />}
+        {b.canManageStock && (
+          <button type="button" className={`${row} text-ra-red-text`} onClick={onDelete}>
+            <Icon name="trash" size={19} /> Delete product
+          </button>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+function ButtonRow({ href, icon, label }: { href: string; icon: "edit" | "alert-triangle"; label: string }) {
+  return (
+    <Link href={href} className="w-full flex items-center gap-3 px-4 py-3.5 text-[15px] hover:bg-ra-wash border-b border-ra-line-soft last:border-0">
+      <Icon name={icon} size={19} /> {label}
+    </Link>
+  );
+}
+
+/** "Delete Product": hidden from stock and sales, with its sales and stock history kept. */
+function DeleteSheet({ product, onClose }: { product: Product; onClose: () => void }) {
+  const b = useBusiness();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await submitBatch(buildProductRemove(product), { userId: b.userId, businessId: b.business.id, branchId: b.branch.id });
+      void b.reloadProducts();
+      onClose();
+    } catch (err) {
+      setError(dbMessage(err as { message?: string }, "The product couldn't be deleted. Try again."));
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet title="Delete this product?" onClose={onClose}>
+      <p className="text-[15px] text-ra-graphite mb-5">
+        {`${product.name} will be removed from your stock list in every branch. Past sales, purchases and stock history that include it are kept.`}
+      </p>
+      {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
+      <div className="flex gap-2.5">
+        <Button variant="secondary" full onClick={onClose}>
+          Keep
+        </Button>
+        <Button variant="danger" full loading={busy} onClick={remove}>
+          Delete
+        </Button>
+      </div>
     </Sheet>
   );
 }
