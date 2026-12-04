@@ -414,7 +414,7 @@ export interface PurchaseChoice {
 }
 
 /** The purchase behind a stock addition (owners and managers), as the phone records it. */
-function purchaseSteps(params: {
+export function purchaseSteps(params: {
   businessId: string;
   branchId: string;
   userId: string;
@@ -1108,5 +1108,164 @@ export function buildDayReopen(businessId: string, branchId: string, date: strin
     summary: "Day reopened",
     createdAt: nowIso(),
     meta: { day: { branchId, date, reopened: true } },
+  };
+}
+
+// ─── Products and stock (as the phone's update-stock and record-damage) ────
+
+export interface ProductPatch {
+  name: string;
+  unit: string;
+  category_id: string | null;
+  reorder_level: number;
+  barcode: string | null;
+  sku: string | null;
+  is_service: boolean;
+  /** Only sent by roles that may change prices. */
+  selling_price?: number;
+  cost_price?: number;
+}
+
+/**
+ * Saves a product's details and, when the count changed, sets the stock to
+ * the counted quantity. Stock going up can be recorded as a purchase, as on
+ * the phone. The server works the stock change out from what it holds.
+ */
+export function buildProductUpdate(input: {
+  businessId: string;
+  branchId: string;
+  userId: string;
+  product: Product;
+  patch: ProductPatch;
+  currentStock: number;
+  /** The counted quantity, when it changed. */
+  countTo?: number;
+  purchase?: PurchaseChoice;
+  suppliers?: Supplier[];
+}): Batch {
+  const timestamp = nowIso();
+  const name = input.patch.name.trim().replace(/\s+/g, " ");
+  const steps: Step[] = [{ op: "product_update", row: { id: input.product.id, business_id: input.businessId, ...input.patch, name } }];
+  const stockDeltas: BatchMeta["stockDeltas"] = [];
+
+  // Turning a stocked product into a service clears its stock (owners and managers).
+  const target = input.patch.is_service ? (input.currentStock > 0 ? 0 : undefined) : input.countTo;
+  if (target !== undefined && round(target) !== round(input.currentStock)) {
+    const delta = round(target - input.currentStock);
+    const unitCost = Number(input.patch.cost_price ?? input.product.cost_price ?? 0);
+    const purchase =
+      delta > 0 && input.purchase
+        ? purchaseSteps({
+            businessId: input.businessId,
+            branchId: input.branchId,
+            userId: input.userId,
+            product: input.product,
+            quantity: delta,
+            unitCost,
+            choice: input.purchase,
+            suppliers: input.suppliers ?? [],
+            notes: `Stock increase for ${name}`,
+            timestamp,
+          })
+        : { steps: [], link: null };
+    steps.push(...purchase.steps);
+    const note = input.patch.is_service
+      ? "Converted to service item from product update."
+      : delta > 0
+        ? "Quantity increased from product update."
+        : "Quantity reduced from product update.";
+    steps.push({
+      op: "stock_set",
+      product_id: input.product.id,
+      branch_id: input.branchId,
+      quantity: round(target),
+      unit_cost: delta > 0 && unitCost > 0 ? unitCost : null,
+      notes: purchase.link ? `${note} Purchase ${purchase.link.reference}.` : note,
+      purchase_id: purchase.link?.purchase_id ?? null,
+      reference: purchase.link?.reference ?? null,
+    });
+    stockDeltas.push({ product_id: input.product.id, branch_id: input.branchId, delta });
+  }
+  return { id: newId(), kind: "product_update", steps, summary: `${name} updated`, createdAt: timestamp, meta: { stockDeltas } };
+}
+
+/** "Record damaged stock": stock goes down, a damage line goes into history, and the loss can come off profit. */
+export function buildDamage(input: {
+  businessId: string;
+  branchId: string;
+  userId: string;
+  product: Product;
+  quantity: number;
+  unitCost: number;
+  reason: string;
+  notes: string;
+  deductFromProfit: boolean;
+  /** 'yyyy-mm-dd'; the time of day is now, as on the phone. */
+  date: string;
+}): Batch {
+  const timestamp = nowIso();
+  const qty = Math.max(0, round(input.quantity));
+  const cost = Math.max(0, round(input.unitCost));
+  const total = round(qty * cost);
+  const now = new Date();
+  const [y, m, d] = input.date.split("-").map(Number);
+  const when = new Date(y, m - 1, d, now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds()).toISOString();
+  const fullNotes = input.notes.trim() ? `${input.reason.trim()} · ${input.notes.trim()}` : input.reason.trim();
+  const steps: Step[] = [
+    { op: "stock", product_id: input.product.id, branch_id: input.branchId, delta: -qty },
+    {
+      op: "insert",
+      table: "stock_movements",
+      row: {
+        id: newId(),
+        business_id: input.businessId,
+        branch_id: input.branchId,
+        product_id: input.product.id,
+        type: "damage",
+        quantity: qty,
+        unit_cost: cost > 0 ? cost : null,
+        total_cost: total > 0 ? total : null,
+        reference: "Damaged Stock",
+        notes: fullNotes,
+        performed_by: input.userId,
+        created_at: when,
+      },
+    },
+  ];
+  let expense: Expense | undefined;
+  if (input.deductFromProfit && total > 0) {
+    expense = {
+      id: newId(),
+      business_id: input.businessId,
+      branch_id: input.branchId,
+      category: "damage",
+      description: `Damaged Stock: ${qty}x ${input.product.name} (${input.reason})`,
+      amount: total,
+      payment_method: "other" as PaymentMethod,
+      expense_date: input.date,
+      recorded_by: input.userId,
+      created_at: when,
+      updated_at: timestamp,
+    };
+    steps.push({ op: "insert", table: "expenses", row: { ...expense } });
+  }
+  return {
+    id: newId(),
+    kind: "damage",
+    steps,
+    summary: `${qty} ${input.product.unit} of ${input.product.name} recorded as damaged`,
+    createdAt: timestamp,
+    meta: expense ? { expense } : undefined,
+  };
+}
+
+/** "Delete Product" (owners and managers): hidden from stock and sales; its history is kept. */
+export function buildProductRemove(product: Pick<Product, "id" | "name" | "business_id">): Batch {
+  return {
+    id: newId(),
+    kind: "product_remove",
+    steps: [{ op: "product_remove", id: product.id, business_id: product.business_id }],
+    summary: `${product.name} deleted`,
+    createdAt: nowIso(),
   };
 }

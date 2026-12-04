@@ -40,6 +40,24 @@ export function overlayProducts(products: Product[], items: OutboxItem[], branch
         const next = round(Math.max(0, Number(row?.quantity ?? 0) + Number(step.delta)));
         if (row) row.quantity = next;
         else inv.push({ id: `pending-${p.id}-${at}`, product_id: p.id, branch_id: at, quantity: next, last_updated: item.createdAt });
+      } else if (step.op === "product_update") {
+        const row = step.row as Record<string, unknown>;
+        const p = byId.get(String(row.id));
+        if (!p) continue;
+        if ((row.category_id ?? null) !== (p.category_id ?? null)) p.category = undefined;
+        Object.assign(p, {
+          name: row.name,
+          unit: row.unit,
+          category_id: row.category_id ?? undefined,
+          reorder_level: row.reorder_level,
+          barcode: row.barcode ?? undefined,
+          sku: row.sku ?? undefined,
+          is_service: row.is_service,
+        });
+        if (row.selling_price != null) p.selling_price = Number(row.selling_price);
+        if (includeCosts && row.cost_price != null) p.cost_price = Number(row.cost_price);
+      } else if (step.op === "product_remove") {
+        byId.delete(String(step.id));
       } else if (step.op === "product_prices") {
         const p = byId.get(String(step.id));
         if (!p) continue;
