@@ -158,6 +158,22 @@ const GLYPHS = {
   x: <P d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
   plus: <P d="M12 5v14M5 12h14" />,
   "chevron-right": <P d="M9.5 5.5L16 12l-6.5 6.5" />,
+  "chevron-left": <P d="M14.5 5.5L8 12l6.5 6.5" />,
+  "rotate-ccw": <P d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 8.75M4.5 4.5v4.25h4.25" />,
+  sliders: (
+    <>
+      <P d="M4 7.5h8.5M17.5 7.5H20M4 16.5h2.5M11.5 16.5H20" />
+      <circle cx={15} cy={7.5} r={2.25} />
+      <circle cx={9} cy={16.5} r={2.25} />
+    </>
+  ),
+  calendar: (
+    <>
+      <rect x={3.5} y={5} width={17} height={15.5} rx={3} />
+      <P d="M3.5 10h17M8 3v4M16 3v4" />
+      <Dot x={8.25} y={14.75} r={1.2} />
+    </>
+  ),
   "arrow-left": <P d="M19.5 12h-15M10.5 6l-6 6 6 6" />,
   "arrow-right": <P d="M4.5 12h15M13.5 6l6 6-6 6" />,
   download: <P d="M12 4v11M7.5 10.5L12 15l4.5-4.5M4.5 19.75h15" />,
@@ -308,6 +324,7 @@ const GLYPHS = {
     </>
   ),
   "trending-up": <P d="M3.5 16.5l5.5-5.5 4 4 7.5-7.5M15 7.5h5.5V13" />,
+  "trending-down": <P d="M3.5 7.5l5.5 5.5 4-4 7.5 7.5M15 16.5h5.5V11" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof GLYPHS;
