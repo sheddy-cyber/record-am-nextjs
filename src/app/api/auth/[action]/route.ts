@@ -161,6 +161,39 @@ export async function POST(request: Request, ctx: RouteContext<"/api/auth/[actio
         return ok({ next: await destinationFor(user.id) });
       }
 
+      case "join": {
+        // "Join your team" with the Business ID the owner shared (the phone's
+        // join-business screen). Works before web access is approved: staff
+        // of an approved business get access through it.
+        const user = await getSessionUser();
+        if (!user) return apiError(401, "signed_out", "Please sign in.");
+        if (!(await withinLimits([{ key: `join:user:${user.id}`, limit: 10, windowSeconds: 3600 }]))) return tooMany();
+        const businessId = str(body, "businessId", 80).replace(/\s+/g, "");
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(businessId))
+          return apiError(400, "invalid", "That doesn't look like a Business ID. Ask the owner to copy it from Team in the app.");
+        const mine = await supabase
+          .from("business_members")
+          .select("business_id, businesses(name)")
+          .eq("user_id", user.id)
+          .eq("is_active", true)
+          .limit(1)
+          .maybeSingle();
+        if (mine.data && mine.data.business_id !== businessId) {
+          const name = (mine.data.businesses as { name?: string } | null)?.name ?? "another business";
+          return apiError(409, "already_member", `This account already belongs to ${name}. Use a different account to join another business.`);
+        }
+        const { data, error } = await supabase.rpc("join_business_by_id", { p_business_id: businessId });
+        const result = (data ?? {}) as { success?: boolean; error?: string; business?: { name?: string }; staff_id?: string; role?: string };
+        if (error || !result.success) return apiError(400, "join_failed", result.error ?? "Check the Business ID and try again.");
+        const access = await checkAccess(user.id);
+        return ok({
+          businessName: result.business?.name ?? "the business",
+          staffId: result.staff_id ?? null,
+          role: result.role ?? "cashier",
+          next: access === "approved" ? "/app" : null,
+        });
+      }
+
       case "password": {
         // "Update password" on My Profile. The current password is checked
         // first, so a browser left signed in can't be used to take the account.

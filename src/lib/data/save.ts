@@ -1352,3 +1352,16 @@ export function buildProfileUpdate(fullName: string, phone: string): Batch {
   if (!name) throw new Error("Name is required.");
   return adminBatch("profile_update", [{ op: "profile_update", full_name: name, phone: phone.trim() }], "Profile updated");
 }
+
+/** The phone's onboarding: a business with its Main Branch, owned by this account. */
+export function buildBusinessCreate(input: { name: string; type: string; phone: string; address: string }): Batch & { businessId: string; branchId: string } {
+  const name = input.name.trim().replace(/\s+/g, " ");
+  if (!name) throw new Error("Business name is required.");
+  const businessId = newId();
+  const branchId = newId();
+  return {
+    ...adminBatch("business_create", [{ op: "business_create", row: { id: businessId, branch_id: branchId, name, type: input.type, phone: input.phone.trim(), address: input.address.trim() } }], `${name} is ready`),
+    businessId,
+    branchId,
+  };
+}
