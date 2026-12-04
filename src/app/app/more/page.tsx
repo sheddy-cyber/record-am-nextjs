@@ -46,6 +46,7 @@ export default function MorePage() {
         { href: "/app/stock/history", icon: "clock", label: "Stock history", subtitle: "Every movement: sales, restocks, changes and damage" },
         ...(manager ? [{ href: "/app/stock/damage", icon: "alert-triangle" as IconName, label: "Damaged goods", subtitle: "Broken, spoilt or expired stock" }] : []),
         ...(b.includeCosts ? [{ href: "/app/purchases", icon: "truck" as IconName, label: "Goods bought", subtitle: "What you bought into stock and what it cost" }] : []),
+        ...(manager ? [{ href: "/app/import", icon: "upload-cloud" as IconName, label: "Import from Excel", subtitle: "Bring in a stock list or past sales" }] : []),
       ],
     },
     ...(owner

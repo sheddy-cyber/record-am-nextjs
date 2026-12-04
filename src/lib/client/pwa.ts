@@ -86,6 +86,7 @@ export const APP_ROUTES = [
   "/app/stock/edit",
   "/app/stock/damage",
   "/app/stock/history",
+  "/app/import",
   "/app/debts",
   "/app/expenses",
   "/app/expenses/new",
