@@ -56,3 +56,57 @@ export const PAYMENT_METHOD_LABEL: Record<string, string> = {
   mixed: "Split",
   other: "Other",
 };
+
+/** Business types, as the phone's settings list them (constants BUSINESS_TYPES). */
+export const BUSINESS_TYPES: { value: string; label: string }[] = [
+  { value: "provisions", label: "Provisions / Supermarket" },
+  { value: "pharmacy", label: "Pharmacy / Chemist" },
+  { value: "cyber_cafe", label: "Cyber Cafe / ICT Services" },
+  { value: "salon", label: "Salon / Barber Shop" },
+  { value: "fashion", label: "Fashion / Clothing" },
+  { value: "electronics", label: "Electronics / Gadgets" },
+  { value: "food", label: "Food / Restaurant" },
+  { value: "hardware", label: "Hardware / Building" },
+  { value: "cosmetics", label: "Cosmetics / Beauty" },
+  { value: "stationery", label: "Stationery / Books" },
+  { value: "other", label: "Other Business" },
+];
+
+/** What each staff role may do, as the phone's team member screen explains it. */
+export const ROLE_OPTIONS: { role: "manager" | "cashier" | "auditor"; title: string; badge: string; summary: string; permissions: { text: string; allowed: boolean }[] }[] = [
+  {
+    role: "manager",
+    title: "Manager",
+    badge: "Full access",
+    summary: "Runs the shop day to day: sales, stock, expenses and reports.",
+    permissions: [
+      { text: "Record sales, log expenses and restock inventory", allowed: true },
+      { text: "View profit, product margins and stock history", allowed: true },
+      { text: "Delete the business or remove the business owner", allowed: false },
+    ],
+  },
+  {
+    role: "cashier",
+    title: "Cashier",
+    badge: "Front desk",
+    summary: "Serves customers: records sales, takes payments, logs small expenses.",
+    permissions: [
+      { text: "Record sales, collect payments and issue receipts", allowed: true },
+      { text: "Log business expenses", allowed: true },
+      { text: "View cost prices or business profit", allowed: false },
+    ],
+  },
+  {
+    role: "auditor",
+    title: "Auditor",
+    badge: "Read only",
+    summary: "Can see everything to check the books, but cannot change anything.",
+    permissions: [
+      { text: "Review sales, receipts, debts and expenses", allowed: true },
+      { text: "Print reports and check stock history", allowed: true },
+      { text: "Create, change or delete any records or stock", allowed: false },
+    ],
+  },
+];
+
+export const ROLE_LABEL: Record<string, string> = { owner: "Owner", manager: "Manager", cashier: "Cashier", auditor: "Auditor" };
