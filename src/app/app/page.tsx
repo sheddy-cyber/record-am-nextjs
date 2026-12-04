@@ -7,6 +7,7 @@ import { BusinessBadge } from "@/components/app/AppShell";
 import { useBusiness } from "@/components/app/Business";
 import { InstallCard } from "@/components/app/Install";
 import { PageHeader } from "@/components/app/Page";
+import { VoiceButton } from "@/components/app/Voice";
 import { ActivityRow, EmptyRow, ListCard, LoadError, SavedCopyNote } from "@/components/app/records";
 import Icon, { type IconName } from "@/components/ra/Icon";
 import { count, naira, nairaParts } from "@/lib/format";
@@ -44,7 +45,7 @@ export default function HomePage() {
 
   return (
     <>
-      <PageHeader overline={today} title={`${hello}, ${firstName(session)}`} />
+      <PageHeader overline={today} title={`${hello}, ${firstName(session)}`} actions={<VoiceButton />} />
       <BusinessBadge className="lg:hidden -mt-3 mb-6" />
 
       <div className="flex flex-col gap-5">

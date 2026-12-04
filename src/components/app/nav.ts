@@ -29,4 +29,4 @@ export const isActive = (pathname: string, href: string) =>
 
 /** Debts and Expenses live under More on phones, as in the app. */
 export const moreOwns = (pathname: string) =>
-  ["/app/more", "/app/debts", "/app/expenses", "/app/balance", "/app/analytics", "/app/customers", "/app/suppliers", "/app/purchases", "/app/sync", "/app/team", "/app/branches", "/app/settings", "/app/profile"].some((h) => isActive(pathname, h));
+  ["/app/more", "/app/debts", "/app/expenses", "/app/balance", "/app/analytics", "/app/customers", "/app/suppliers", "/app/purchases", "/app/sync", "/app/import", "/app/team", "/app/branches", "/app/settings", "/app/profile"].some((h) => isActive(pathname, h));

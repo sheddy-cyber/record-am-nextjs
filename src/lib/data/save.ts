@@ -107,12 +107,20 @@ export interface SaleInput {
   amountOwed: number;
   paymentStatus: PaymentStatus;
   dueDate?: string;
+  /** Imports: the sale number from the spreadsheet. */
+  saleNumber?: string;
+  /** Imports: when the sale happened. */
+  createdAt?: string;
+  /** Imports: false to leave stock as it is (the phone's "Deduct stock" switch). */
+  deductStock?: boolean;
 }
 
 export function buildSale(input: SaleInput): Batch & { saleNumber: string } {
   const timestamp = nowIso();
   const saleId = newId();
-  const number = saleNumber();
+  const number = input.saleNumber?.trim() || saleNumber();
+  // When it happened: now, or the date from an imported spreadsheet.
+  const when = input.createdAt ?? timestamp;
   const customer = customerFor(input.businessId, input.customerName, input.customerPhone, input.customers, timestamp);
   const steps: Step[] = [];
   if (customer.step) steps.push(customer.step);
@@ -143,7 +151,7 @@ export function buildSale(input: SaleInput): Batch & { saleNumber: string } {
       transfer_amount: input.transferAmount != null ? round(input.transferAmount) : null,
       notes,
       sold_by: input.userId,
-      created_at: timestamp,
+      created_at: when,
       updated_at: timestamp,
     },
   });
@@ -162,10 +170,10 @@ export function buildSale(input: SaleInput): Batch & { saleNumber: string } {
         cost_price: round(Number(item.product.cost_price ?? 0) * factor),
         discount_amount: item.discount_amount,
         total_price: item.total_price,
-        created_at: timestamp,
+        created_at: when,
       },
     });
-    if (!item.product.is_service) {
+    if (!item.product.is_service && input.deductStock !== false) {
       steps.push({ op: "stock", product_id: item.product.id, branch_id: input.branchId, delta: -item.stock_quantity });
       steps.push({
         op: "insert",
@@ -180,7 +188,7 @@ export function buildSale(input: SaleInput): Batch & { saleNumber: string } {
           reference: number,
           notes: item.sale_unit !== item.product.unit ? createAltUnitNote(item.sale_unit) : null,
           performed_by: input.userId,
-          created_at: timestamp,
+          created_at: when,
         },
       });
     }
@@ -204,7 +212,7 @@ export function buildSale(input: SaleInput): Batch & { saleNumber: string } {
         due_date: input.dueDate || null,
         status: input.paymentStatus === "partial" ? "partial" : "outstanding",
         notes: input.notes || null,
-        created_at: timestamp,
+        created_at: when,
         updated_at: timestamp,
       },
     });
@@ -236,7 +244,7 @@ export function buildSale(input: SaleInput): Batch & { saleNumber: string } {
     discount_amount: round(input.discountAmount),
     notes: notes ?? undefined,
     items_summary: items.map((i) => `${i.quantity}x ${i.product_name}`).join(", "),
-    created_at: timestamp,
+    created_at: when,
     sale_id: saleId,
     items,
   };
