@@ -9,7 +9,7 @@
 import { calculateWeightedAverageCost } from "@/lib/shared/costing";
 import { findCustomerByName, tidyCustomerName } from "@/lib/shared/customerNames";
 import { createAltUnitNote, formatMixedPaymentNote, getSaleUnitOption } from "@/lib/shared/records";
-import type { CartItem, Customer, CustomerDebt, Expense, PaymentMethod, PaymentStatus, Product, RevenueActivity, Supplier } from "@/lib/shared/types";
+import type { CartItem, Customer, CustomerDebt, DailySummary, Expense, PaymentMethod, PaymentStatus, Product, RevenueActivity, Supplier } from "@/lib/shared/types";
 import { saveRecord } from "./outbox";
 import type { PurchaseRecord } from "./purchases";
 import { localDateString } from "./queries";
@@ -47,6 +47,8 @@ export interface BatchMeta {
   person?: { kind: "customer" | "supplier"; row: Record<string, unknown>; removed?: boolean };
   /** Goods bought, recorded, changed or deleted. */
   purchase?: { row: PurchaseRecord; removed?: boolean };
+  /** A day closed (with its saved figures) or reopened. */
+  day?: { branchId: string; date: string; summary?: DailySummary; reopened?: boolean };
 }
 
 const stepRow = (steps: Step[], table: string) =>
@@ -1061,5 +1063,50 @@ export function buildPurchaseDelete(p: PurchaseRecord, products: Pick<Product, "
       replaces: { kind: "purchase", id: p.id },
       stockDeltas: p.items.filter((i) => !service.has(i.product_id)).map((i) => ({ product_id: i.product_id, branch_id: p.branch_id, delta: -i.quantity })),
     },
+  };
+}
+
+// ─── Close and balance a day (as the phone's close-day screen) ─────────────
+
+/** Saves the day's figures with the cash counted, and marks the day closed. Records stay editable, as on the phone. */
+export function buildDayClose(input: { summary: DailySummary; actualCash: number; notes: string; userId: string }): Batch {
+  const s = input.summary;
+  const timestamp = nowIso();
+  const actual = round(input.actualCash);
+  const row = {
+    id: s.id || newId(),
+    business_id: s.business_id,
+    branch_id: s.branch_id,
+    summary_date: s.summary_date,
+    total_sales: round(s.total_sales),
+    total_expenses: round(s.total_expenses),
+    total_purchases: round(s.total_purchases ?? 0),
+    total_discounts: round(s.total_discounts ?? 0),
+    gross_profit: round(s.gross_profit),
+    net_profit: round(s.net_profit),
+    cash_in_hand_expected: round(s.cash_in_hand_expected),
+    cash_in_hand_actual: actual,
+    discrepancy: round(actual - s.cash_in_hand_expected),
+    notes: input.notes.trim(),
+    created_at: s.created_at || timestamp,
+  };
+  return {
+    id: newId(),
+    kind: "day_close",
+    steps: [{ op: "day_close", row }],
+    summary: "Day closed",
+    createdAt: timestamp,
+    meta: { day: { branchId: s.branch_id, date: s.summary_date, summary: { ...s, ...row, closed_by: input.userId, is_closed: true, updated_at: timestamp } } },
+  };
+}
+
+export function buildDayReopen(businessId: string, branchId: string, date: string): Batch {
+  return {
+    id: newId(),
+    kind: "day_reopen",
+    steps: [{ op: "day_reopen", business_id: businessId, branch_id: branchId, summary_date: date }],
+    summary: "Day reopened",
+    createdAt: nowIso(),
+    meta: { day: { branchId, date, reopened: true } },
   };
 }

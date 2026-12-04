@@ -101,7 +101,7 @@ async function send(item: Batch): Promise<SendResult> {
 function describe(code: string, message: string, kind: string): string {
   const refused = code === "42501" || /row-level security|permission/i.test(message);
   // Goods bought: the server's own sentences ("Only the owner or a manager…", "That product was not found…").
-  if (kind.startsWith("purchase") && (code === "42501" || code === "P0001" || code === "P0002") && message && !/row-level security|permission denied/i.test(message)) return message;
+  if ((kind.startsWith("purchase") || kind.startsWith("day_")) && (code === "42501" || code === "P0001" || code === "P0002") && message && !/row-level security|permission denied/i.test(message)) return message;
   if (kind.startsWith("purchase") && code === "P0002") return "Something in this goods record was deleted on another device.";
   if (kind === "repayment" && (refused || code === "P0002" || code === "23503"))
     return "The debt this payment was for was deleted on another device, or your role no longer lets you record payments.";

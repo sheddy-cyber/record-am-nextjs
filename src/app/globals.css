@@ -97,6 +97,8 @@
   --ra-wash: rgba(0, 18, 25, 0.05);
   --ra-accent-wash: rgba(0, 95, 115, 0.08);
   --ra-scrim: rgba(0, 18, 25, 0.42);
+  /* Chart series, as the phone orders them (constants COLORS.chart). */
+  --ra-chart-1: #005f73; --ra-chart-2: #ee9b00; --ra-chart-3: #0a9396; --ra-chart-4: #bb3e03; --ra-chart-5: #94d2bd; --ra-chart-6: #9b2226;
 }
 
 /* Deep dark: follows the device unless the person picked Light or Dark. */
@@ -112,6 +114,7 @@
     --ra-blue-text: #5bd0d2; --ra-blue-tint: #062628; --ra-blue-border: #0e4446;
     --ra-on-ink: #001219; --ra-on-ink-muted: rgba(0, 18, 25, 0.62); --ra-wash: rgba(255, 255, 255, 0.06);
     --ra-accent-wash: rgba(79, 195, 210, 0.1); --ra-scrim: rgba(0, 0, 0, 0.72);
+    --ra-chart-1: #4fc3d2; --ra-chart-2: #ee9b00; --ra-chart-3: #5bd0b0; --ra-chart-4: #e26a2c; --ra-chart-5: #94d2bd; --ra-chart-6: #ff7b76;
   }
 }
 :root[data-theme="dark"] {
@@ -125,6 +128,7 @@
   --ra-blue-text: #5bd0d2; --ra-blue-tint: #062628; --ra-blue-border: #0e4446;
   --ra-on-ink: #001219; --ra-on-ink-muted: rgba(0, 18, 25, 0.62); --ra-wash: rgba(255, 255, 255, 0.06);
   --ra-accent-wash: rgba(79, 195, 210, 0.1); --ra-scrim: rgba(0, 0, 0, 0.72);
+  --ra-chart-1: #4fc3d2; --ra-chart-2: #ee9b00; --ra-chart-3: #5bd0b0; --ra-chart-4: #e26a2c; --ra-chart-5: #94d2bd; --ra-chart-6: #ff7b76;
 }
 
 .ra-app {
@@ -165,6 +169,10 @@ body:has(.ra-app) { background: var(--ra-paper); color: var(--ra-ink); }
   color: var(--ra-ink);
   background: var(--ra-card);
 }
+/* Rows of chips that scroll sideways without a visible scrollbar. */
+.ra-no-scrollbar { scrollbar-width: none; }
+.ra-no-scrollbar::-webkit-scrollbar { display: none; }
+
 @media print {
   body * { visibility: hidden !important; }
   .ra-receipt, .ra-receipt * { visibility: visible !important; }

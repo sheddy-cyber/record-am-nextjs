@@ -22,6 +22,16 @@ function SuppliersRow() {
   );
 }
 
+function BalanceRow() {
+  const { includeCosts, role } = useBusiness();
+  return (
+    <>
+      {role === "owner" && <Row href="/app/analytics" icon="bar-chart" label="Analytics" subtitle="Trends, profit and best sellers" />}
+      <Row href="/app/balance" icon="sliders" label="Daily balance" subtitle={includeCosts ? "Cash reconciliation, profit and day close" : "End of day register and sales reconciliation"} />
+    </>
+  );
+}
+
 function SyncRow() {
   const { waiting, failed } = outboxCounts(useOutbox().items);
   const subtitle = failed
@@ -86,6 +96,10 @@ export default function MorePage() {
           <Row href="/app/debts" icon="credit-card" label="Customer debts" subtitle="Track customer balances and repayments" />
           <Row href="/app/expenses" icon="minus-circle" label="Expenses" subtitle="Rent, transport, salaries and more" />
           <SyncRow />
+        </Group>
+
+        <Group title="Reports">
+          <BalanceRow />
         </Group>
 
         <Group title="People">

@@ -31,6 +31,8 @@ interface BusinessValue extends BusinessContext {
   /** Records for this branch still waiting on this device to sync. */
   pending: OutboxItem[];
   productsLoading: boolean;
+  /** True once products have arrived (from the server or this device). */
+  productsReady: boolean;
   productsError: string | null;
   reloadProducts: () => Promise<void>;
   switchBranch: (branchId: string) => void;
@@ -163,6 +165,7 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
         products: shownProducts,
         pending,
         productsLoading: products.loading && !products.data,
+        productsReady: products.data !== undefined,
         productsError: products.error,
         reloadProducts: products.reload,
         switchBranch,
