@@ -158,13 +158,20 @@ function Sidebar({ session }: { session: LocalSession }) {
   const pathname = usePathname();
   const { includeCosts, role } = useBusiness();
   return (
-    <aside className="hidden lg:flex sticky top-0 h-dvh overflow-y-auto w-[264px] shrink-0 flex-col bg-ra-card border-r border-ra-line px-4 py-6 [--ra-icon-cut:var(--ra-paper-deep)]">
-      <Link href="/app" className="flex items-center gap-3 px-2 mb-6">
-        <BrandMark size={34} />
-        <span className="text-[17px] font-semibold tracking-[-0.3px]">Record Am</span>
-      </Link>
-      <BusinessBadge />
-      <nav aria-label="Main" className="flex flex-col gap-1">
+    // Three parts: the brand and business stay at the top, the profile card
+    // stays at the bottom, and only the menu between them scrolls.
+    <aside className="hidden lg:flex sticky top-0 h-dvh w-[264px] shrink-0 flex-col bg-ra-card border-r border-ra-line [--ra-icon-cut:var(--ra-paper-deep)]">
+      <div className="shrink-0 px-4 pt-6">
+        <Link href="/app" className="flex items-center gap-3 px-2 mb-6">
+          <BrandMark size={34} />
+          <span className="text-[17px] font-semibold tracking-[-0.3px]">Record Am</span>
+        </Link>
+        <BusinessBadge className="mb-3" />
+      </div>
+      <nav
+        aria-label="Main"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin] px-4 py-2 flex flex-col gap-1 [mask-image:linear-gradient(to_bottom,transparent,black_12px,black_calc(100%-16px),transparent)]"
+      >
         {SIDEBAR.filter((item) => (!item.costs || includeCosts) && (!item.owner || role === "owner")).map((item) => {
           const active = isActive(pathname, item.href) || (item.also ?? []).some((h) => isActive(pathname, h));
           return (
@@ -172,7 +179,7 @@ function Sidebar({ session }: { session: LocalSession }) {
               key={item.href}
               href={item.href}
               aria-current={active ? "page" : undefined}
-              className={`flex items-center gap-3 h-11 px-3 rounded-[12px] text-[15px] font-medium transition-colors ${
+              className={`shrink-0 flex items-center gap-3 h-11 px-3 rounded-[12px] text-[15px] font-medium transition-colors ${
                 active ? "bg-ra-paper-deep text-ra-ink" : "text-ra-graphite hover:bg-ra-wash hover:text-ra-ink"
               }`}
             >
@@ -182,7 +189,7 @@ function Sidebar({ session }: { session: LocalSession }) {
           );
         })}
       </nav>
-      <div className="mt-auto flex flex-col gap-3">
+      <div className="shrink-0 px-4 pt-3 pb-6 flex flex-col gap-3 border-t border-ra-line-soft">
         <SyncChip />
         <InstallButton compact />
         <div className="rounded-[18px] bg-ra-paper-deep p-3">
