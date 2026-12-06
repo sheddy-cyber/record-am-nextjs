@@ -1284,6 +1284,13 @@ export function buildProductRemove(product: Pick<Product, "id" | "name" | "busin
 
 const adminBatch = (kind: string, steps: Step[], summary: string): Batch => ({ id: newId(), kind, steps, summary, createdAt: nowIso() });
 
+/** Removes a debt entered on its own, with no payments yet (voice Undo). */
+export const buildDebtDelete = (debtId: string, name: string) => adminBatch("debt_delete", [{ op: "debt_delete", id: debtId }], `${name}'s debt removed`);
+
+/** Removes an expense (voice Undo). */
+export const buildExpenseDelete = (expenseId: string, description: string) =>
+  adminBatch("expense_delete", [{ op: "expense_delete", id: expenseId }], `Expense "${description}" removed`);
+
 /** A team member's details, role and branch (the phone's team member screen). */
 export function buildMemberSave(input: {
   businessId: string;

@@ -85,6 +85,7 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
 
   // Keep what the recording screens need on this device, so they open offline
   // even if they weren't visited while online. Same keys as the screens use.
+  // Started a few seconds in, so the screen being opened loads first.
   const bizId = ctx?.business.id;
   const branchId = ctx?.branch.id;
   useEffect(() => {
@@ -109,7 +110,7 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
           return (data ?? []) as Category[];
         });
       }
-    }, 1500);
+    }, 5000);
     return () => clearTimeout(timer);
   }, [bizId, branchId, includeCosts, ctx?.role]);
   const outbox = useOutbox();

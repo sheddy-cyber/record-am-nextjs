@@ -11,7 +11,7 @@ import { VoiceButton } from "@/components/app/Voice";
 import { ActivityRow, EmptyRow, ListCard, LoadError, SavedCopyNote } from "@/components/app/records";
 import Icon, { type IconName } from "@/components/ra/Icon";
 import { count, naira, nairaParts } from "@/lib/format";
-import { branchStock, fetchDashboard, stockAlerts } from "@/lib/data/queries";
+import { branchStock, fetchDashboard, stockAlerts, withTodayProfit } from "@/lib/data/queries";
 import { overlayDashboard } from "@/lib/data/overlay";
 import { useMemo } from "react";
 import { useLoader } from "@/lib/data/useLoader";
@@ -34,12 +34,15 @@ export default function HomePage() {
     () => new Intl.DateTimeFormat("en-NG", { weekday: "long", day: "numeric", month: "long" }).format(new Date()),
     () => "",
   );
-  // Loads once products are there (profit uses their cost prices); reloads after every save.
-  const dash = useLoader(b.productsLoading ? null : `dashboard:${b.branch.id}:${b.includeCosts}`, () =>
-    fetchDashboard(b.business.id, b.branch.id, b.includeCosts, b.products),
-  );
-  // Today's figures with records still waiting on this device; alerts from live stock.
-  const d = useMemo(() => (dash.data ? overlayDashboard(dash.data, b.pending, b.includeCosts) : undefined), [dash.data, b.pending, b.includeCosts]);
+  // Loads alongside the products; reloads after every save.
+  const dash = useLoader(`dashboard:${b.branch.id}:${b.includeCosts}`, () => fetchDashboard(b.business.id, b.branch.id, b.includeCosts));
+  // Today's figures with records still waiting on this device; profit once
+  // the products' costs are here; alerts from live stock.
+  const d = useMemo(() => {
+    if (!dash.data) return undefined;
+    const withProfit = b.productsReady ? withTodayProfit(dash.data, b.products, b.includeCosts) : { ...dash.data, todayProfit: null };
+    return overlayDashboard(withProfit, b.pending, b.includeCosts);
+  }, [dash.data, b.pending, b.includeCosts, b.products, b.productsReady]);
   const alerts = useMemo(() => stockAlerts(b.products, b.branch.id), [b.products, b.branch.id]);
   const hero = nairaParts(d?.todaySales ?? 0);
 

@@ -41,6 +41,7 @@ export function receiptText(view: ReceiptView, business: ReceiptBusiness): strin
   const lines = receiptItemLines(view.items, f);
   const out: string[] = [`*${business.name}*`, `Receipt ${view.number} · ${when(view.createdAt)}`];
   if (isPayment && view.forSaleNumber) out.push(`For sale ${view.forSaleNumber}`);
+  if (view.mergedFrom?.length) out.push(`Combines sales ${view.mergedFrom.join(", ")}`);
   if (view.customer?.name) out.push(`Customer: ${view.customer.name}`);
   out.push("");
   if (lines.length > 0) {
@@ -108,6 +109,7 @@ export function ReceiptCard({ view, business }: { view: ReceiptView; business: R
         <div>
           <p className="text-[13.5px] font-semibold">Receipt {view.number}</p>
           <p className="text-[12px] text-ra-stone mt-0.5">{when(view.createdAt)}</p>
+          {view.mergedFrom?.length ? <p className="text-[12px] text-ra-stone mt-0.5 max-w-[190px]">Combines sales {view.mergedFrom.join(", ")}</p> : null}
           {isPayment && (view.forSaleNumber || f.payment?.number) ? (
             <p className="text-[12px] text-ra-stone mt-0.5">
               {[view.forSaleNumber ? `For sale ${view.forSaleNumber}` : null, f.payment?.number ? `payment ${f.payment.number}` : null].filter(Boolean).join(" · ")}

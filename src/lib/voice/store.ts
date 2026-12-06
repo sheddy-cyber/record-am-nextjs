@@ -18,14 +18,35 @@ import { askVoiceAgent, today, voiceCatalogue, VoiceError, type VoiceData } from
 import { createEndpointer, type EndpointEvent } from "./endpointer";
 import { interpret } from "./interpret";
 import type { ModelResult, VoiceTurn } from "./model";
-import { blobToBase64, canRecord, openMicrophone, startRecording, type Recording } from "./recorder";
-import { saveVoiceDraft, type SaveContext, type SavedVoiceRecord } from "./save";
+import { blobToBase64, canRecord, openMicrophone, speak, startRecording, stopSpeaking, type Recording } from "./recorder";
+import { saveVoiceDraft, undoVoiceRecord, type SaveContext, type SavedVoiceRecord } from "./save";
 import type { VoiceDraft, VoiceQuestion, VoiceQuestionOption, VoiceStage } from "./types";
 
 export const MAX_RECORDING_SECONDS = 30;
+/** How long Undo stays offered after saving. */
+export const UNDO_SECONDS = 10;
+
+/** Reading questions aloud (the phone's spoken replies setting), kept on this device. */
+const SPEAK_KEY = "record-am:voice-speak";
+export function speakingOn(): boolean {
+  try {
+    return localStorage.getItem(SPEAK_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+export function setSpeaking(on: boolean) {
+  try {
+    localStorage.setItem(SPEAK_KEY, on ? "1" : "0");
+  } catch {
+    /* private mode */
+  }
+  if (!on) stopSpeaking();
+  set({ speakOn: on });
+}
 
 export type VoiceErrorState = {
-  kind: "offline" | "busy" | "timeout" | "no_speech" | "service" | "signed_out" | "too_long" | "mic_denied" | "mic_blocked" | "unsupported" | "save";
+  kind: "offline" | "busy" | "timeout" | "no_speech" | "service" | "signed_out" | "too_long" | "mic_denied" | "mic_blocked" | "unsupported" | "save" | "undo";
   message: string;
   suggestion?: string;
 };
@@ -52,9 +73,15 @@ export interface VoiceState {
   error: VoiceErrorState | null;
   saved: SavedVoiceRecord[];
   canRetry: boolean;
+  undoing: boolean;
+  /** Everything saved from this command was taken back. */
+  undone: boolean;
+  speakOn: boolean;
 }
 
-const FRESH: Omit<VoiceState, "isOpen"> = {
+const FRESH: Omit<VoiceState, "isOpen" | "speakOn"> = {
+  undoing: false,
+  undone: false,
   stage: "idle",
   level: 0,
   seconds: 0,
@@ -70,7 +97,7 @@ const FRESH: Omit<VoiceState, "isOpen"> = {
 };
 
 // ── State ────────────────────────────────────────────────────────────────────
-let state: VoiceState = { isOpen: false, ...FRESH };
+let state: VoiceState = { isOpen: false, speakOn: false, ...FRESH };
 const listeners = new Set<() => void>();
 const get = () => state;
 function set(patch: Partial<VoiceState> | ((s: VoiceState) => Partial<VoiceState>)) {
@@ -126,6 +153,7 @@ function recompute(mySession: number) {
     set({ stage: "review", question: null, drafts: outcome.drafts.map((draft) => ({ key: newKey(), draft })), error: null });
   } else if (outcome.status === "ask") {
     set({ stage: "question", question: outcome.question ?? null, drafts: [], error: null });
+    if (get().speakOn && outcome.question) speak(outcome.question.text);
   } else {
     set({
       stage: "error",
@@ -199,7 +227,7 @@ export const voice = {
     lastResult = null;
     overrides = {};
     answering = false;
-    set({ isOpen: true, ...FRESH });
+    set({ isOpen: true, speakOn: speakingOn(), ...FRESH });
     if (canRecord()) void voice.startListening();
   },
 
@@ -208,6 +236,7 @@ export const voice = {
     stopTimers();
     abortInflight();
     dropRecording();
+    stopSpeaking();
     answering = false;
     set({ isOpen: false, ...FRESH });
   },
@@ -218,6 +247,8 @@ export const voice = {
     stopTimers();
     abortInflight();
     dropRecording();
+    // Don't record the app reading its own question.
+    stopSpeaking();
     answering = wasQuestion;
     set({ stage: "listening", level: 0, seconds: 0, heardSpeech: false, error: null, canRetry: false });
 
@@ -359,6 +390,35 @@ export const voice = {
     }
     if (mySession !== session) return;
     set({ stage: "saved" });
+    if (get().speakOn) speak(saved.length === 1 ? "Saved." : `Saved ${saved.length} records.`);
+  },
+
+  /** Takes back everything this command saved, newest first (the phone's Undo). */
+  async undo() {
+    const records = get().saved;
+    if (!records.length || get().undoing || !data) return;
+    const ctx = data;
+    set({ undoing: true, error: null });
+    const left = [...records];
+    try {
+      for (const record of [...records].reverse()) {
+        await undoVoiceRecord(record, ctx);
+        left.pop();
+      }
+      set({ undoing: false, undone: true, saved: [] });
+    } catch (err) {
+      set({
+        undoing: false,
+        saved: left,
+        error: {
+          kind: "undo",
+          message: "Undo didn't finish.",
+          suggestion:
+            (err instanceof Error && err.name === "Error" ? err.message : dbMessage(err as { message?: string }, "")) ||
+            "Check the record and delete it from its own screen.",
+        },
+      });
+    }
   },
 
   async retry() {

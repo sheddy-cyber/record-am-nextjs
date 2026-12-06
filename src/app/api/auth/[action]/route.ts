@@ -72,7 +72,19 @@ export async function POST(request: Request, ctx: RouteContext<"/api/auth/[actio
           const unconfirmed = error?.message.toLowerCase().includes("not confirmed");
           return apiError(unconfirmed ? 403 : 401, unconfirmed ? "unconfirmed" : "bad_credentials", friendlyAuthError(error));
         }
-        return ok({ next: await destinationFor(data.user.id) });
+        // Who signed in, for an approved account, so the app opens without asking again.
+        const [status, admin] = await Promise.all([checkAccess(data.user.id), isAdmin(data.user.id)]);
+        if (status !== "approved") return ok({ next: "/access" });
+        const meta = data.user.user_metadata as { full_name?: unknown } | undefined;
+        return ok({
+          next: "/app",
+          me: {
+            userId: data.user.id,
+            email: data.user.email ?? email,
+            fullName: typeof meta?.full_name === "string" ? meta.full_name.trim() : "",
+            isAdmin: admin,
+          },
+        });
       }
 
       case "signup": {

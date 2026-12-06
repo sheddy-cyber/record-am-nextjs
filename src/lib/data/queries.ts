@@ -242,20 +242,47 @@ export async function fetchActivities(
 
 // ─── Home dashboard ─────────────────────────────────────────────────────────
 
+/** Today's sales as profit needs them (owners, managers and auditors only). */
+export interface ProfitSale {
+  amount_paid: number;
+  total_amount: number;
+  items?: { product_id: string; quantity: number; cost_price?: number }[];
+}
+
 export interface Dashboard {
   todaySales: number;
   todaySalesCount: number;
+  /** Null until worked out with the products' costs (see withTodayProfit), and for staff. */
   todayProfit: number | null;
   todayExpenses: number;
   outstandingDebts: number;
-  lowStock: Product[];
-  outOfStock: Product[];
   recent: RevenueActivity[];
   recentDebts: CustomerDebt[];
+  profitSales: ProfitSale[];
 }
 
-/** The phone app's Home figures for today and this branch. */
-export async function fetchDashboard(businessId: string, branchId: string, includeCosts: boolean, products: Product[]): Promise<Dashboard> {
+/** Same profit rule as the phone: selling total minus cost (product cost, else the line's cost). */
+export function withTodayProfit(d: Dashboard, products: Product[], includeCosts: boolean): Dashboard {
+  if (!includeCosts) return { ...d, todayProfit: null };
+  const costById = new Map(products.map((p) => [p.id, Number(p.cost_price ?? 0)]));
+  const profit = (d.profitSales ?? []).reduce((sum, sale) => {
+    const items = sale.items ?? [];
+    if (items.length === 0) return sum + Number(sale.amount_paid ?? 0);
+    const cogs = items.reduce((c, item) => {
+      const productCost = costById.get(item.product_id);
+      const unit = productCost !== undefined && productCost > 0 ? productCost : Number(item.cost_price ?? 0);
+      return c + unit * Number(item.quantity ?? 1);
+    }, 0);
+    return sum + (Number(sale.total_amount ?? sale.amount_paid ?? 0) - cogs);
+  }, 0);
+  return { ...d, todayProfit: round(profit) };
+}
+
+/**
+ * The phone app's Home figures for today and this branch. Loads alongside the
+ * products; profit is worked out once both are here (withTodayProfit).
+ */
+export async function fetchDashboard(businessId: string, branchId: string, includeCosts: boolean): Promise<Dashboard> {
   const todayStart = startOfToday().toISOString();
   const todayEnd = endOfToday().toISOString();
   const itemsTable = includeCosts ? "sale_items" : "staff_sale_items";
@@ -281,33 +308,17 @@ export async function fetchDashboard(businessId: string, branchId: string, inclu
   ]);
   for (const r of [salesRes, repRes, expRes, debtRes, debtListRes]) if (r.error) throw r.error;
 
-  type TodaySale = { amount_paid: number; total_amount: number; notes?: string; items?: { product_id: string; quantity: number; cost_price?: number }[] };
-  const sales = ((salesRes.data ?? []) as unknown as TodaySale[]).filter((s) => !isDebtSettlementSale(s.notes));
+  const sales = ((salesRes.data ?? []) as unknown as (ProfitSale & { notes?: string })[]).filter((s) => !isDebtSettlementSale(s.notes));
   const repayments = (repRes.data ?? []) as unknown as { amount: number }[];
-  const costById = new Map(products.map((p) => [p.id, Number(p.cost_price ?? 0)]));
-  // Same profit rule as the phone: selling total minus cost (product cost, else the line's cost).
-  const profit = sales.reduce((sum, sale) => {
-    const items = sale.items ?? [];
-    if (items.length === 0) return sum + Number(sale.amount_paid ?? 0);
-    const cogs = items.reduce((c, item) => {
-      const productCost = costById.get(item.product_id);
-      const unit = productCost !== undefined && productCost > 0 ? productCost : Number(item.cost_price ?? 0);
-      return c + unit * Number(item.quantity ?? 1);
-    }, 0);
-    return sum + (Number(sale.total_amount ?? sale.amount_paid ?? 0) - cogs);
-  }, 0);
-
-  const alerts = stockAlerts(products, branchId);
   return {
     todaySales: round(sales.reduce((s, x) => s + Number(x.amount_paid ?? 0), 0) + repayments.reduce((s, x) => s + Number(x.amount), 0)),
     todaySalesCount: sales.length + repayments.length,
-    todayProfit: includeCosts ? round(profit) : null,
+    todayProfit: null,
     todayExpenses: round(((expRes.data ?? []) as { amount: number }[]).reduce((s, x) => s + Number(x.amount), 0)),
     outstandingDebts: round(((debtRes.data ?? []) as { balance: number }[]).reduce((s, x) => s + Number(x.balance), 0)),
-    lowStock: alerts.low,
-    outOfStock: alerts.out,
     recent,
     recentDebts: (debtListRes.data ?? []) as CustomerDebt[],
+    profitSales: includeCosts ? sales.map(({ amount_paid, total_amount, items }) => ({ amount_paid, total_amount, items })) : [],
   };
 }
 

@@ -16,6 +16,17 @@ import type { ShownActivity } from "@/lib/data/overlay";
 /** Where the edit screen finds the sale when it can't reach the server. */
 export const editCopyKey = (saleId: string) => `record-am:edit:${saleId}`;
 
+/** The business details printed on a receipt. */
+export function receiptBusiness(b: ReturnType<typeof useBusiness>): ReceiptBusiness {
+  return {
+    name: b.business.name,
+    logoUrl: b.business.logo_url,
+    branchName: b.branch.name,
+    address: b.branch.address || b.business.address,
+    phone: b.branch.phone || b.business.phone,
+  };
+}
+
 /** Edit, Receipt and Delete for a sale or debt payment, as on the phone app's sale card. */
 export default function SaleActions({ a }: { a: ShownActivity }) {
   const b = useBusiness();
@@ -33,13 +44,7 @@ export default function SaleActions({ a }: { a: ShownActivity }) {
       </p>
     );
 
-  const business: ReceiptBusiness = {
-    name: b.business.name,
-    logoUrl: b.business.logo_url,
-    branchName: b.branch.name,
-    address: b.branch.address || b.business.address,
-    phone: b.branch.phone || b.business.phone,
-  };
+  const business = receiptBusiness(b);
 
   // Shown at once from the copy on screen, then checked against the server
   // (debt payments made since); saving and sharing wait for that check.

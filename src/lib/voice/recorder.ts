@@ -106,6 +106,30 @@ export function startRecording(stream: MediaStream, onLevel: (level: number, db:
   };
 }
 
+export const canSpeak = () => typeof window !== "undefined" && "speechSynthesis" in window;
+
+/** Reads a question aloud (the phone's spoken replies setting). */
+export function speak(text: string) {
+  if (!canSpeak()) return;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "en-NG";
+    window.speechSynthesis.speak(u);
+  } catch {
+    /* not available */
+  }
+}
+
+export function stopSpeaking() {
+  if (!canSpeak()) return;
+  try {
+    window.speechSynthesis.cancel();
+  } catch {
+    /* not available */
+  }
+}
+
 export async function blobToBase64(blob: Blob): Promise<string> {
   const buffer = new Uint8Array(await blob.arrayBuffer());
   let binary = "";

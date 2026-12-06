@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client/api";
 import { finishPendingSignOut } from "@/lib/client/clearLocalData";
@@ -95,6 +96,7 @@ const btnDanger = buttonClass("danger-soft", "sm");
 const selectClass = "min-h-[38px] rounded-[11px] border border-ra-line bg-ra-card px-3 text-[14px] text-ra-ink outline-none focus:border-ra-ink";
 
 export default function AdminDashboard({ email }: { email: string }) {
+  const router = useRouter();
   const [tab, setTab] = useState<"requests" | "accounts" | "invites" | "activity">("requests");
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -112,9 +114,9 @@ export default function AdminDashboard({ email }: { email: string }) {
       setData(res);
       setError(null);
     } else if (res.code === "mfa_required" || res.status === 401) {
-      window.location.assign("/admin/security");
+      router.replace("/admin/security");
     } else setError(res.error);
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     // Initial load from the server; the effect only starts the fetch.
