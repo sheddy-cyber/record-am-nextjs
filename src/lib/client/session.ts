@@ -57,7 +57,22 @@ export async function verifySession(): Promise<VerifyResult> {
   if (res.status === 401) return { kind: "signed-out" };
   if (res.status === 403) return { kind: "blocked" };
   if (!res.ok) return { kind: "unreachable" };
-  const me = (await res.json()) as { userId: string; email: string; fullName?: string; isAdmin?: boolean };
+  const me = (await res.json()) as SignedInAs;
+  return { kind: "approved", session: await rememberSignIn(me) };
+}
+
+export interface SignedInAs {
+  userId: string;
+  email: string;
+  fullName?: string;
+  isAdmin?: boolean;
+}
+
+/**
+ * Keeps who the server confirmed is signed in (from /api/me, or straight
+ * from sign-in so the app opens without asking again).
+ */
+export async function rememberSignIn(me: SignedInAs): Promise<LocalSession> {
   const previous = readLocalSession();
   // A different account on this browser: drop the previous person's local data first.
   if (previous && previous.userId !== me.userId) await clearLocalData("/app", { keepOutbox: true });
@@ -69,5 +84,5 @@ export async function verifySession(): Promise<VerifyResult> {
     verifiedAt: Date.now(),
   };
   writeLocalSession(session);
-  return { kind: "approved", session };
+  return session;
 }

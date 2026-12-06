@@ -17,13 +17,38 @@ const STATUS: Record<string, { label: string; tone: BadgeTone }> = {
 };
 
 /** One sale or debt payment, as in the phone app's activity list; opens to show items. */
-export function ActivityRow({ a, showDay }: { a: ShownActivity; showDay?: boolean }) {
+export function ActivityRow({
+  a,
+  showDay,
+  select,
+}: {
+  a: ShownActivity;
+  showDay?: boolean;
+  /** Choosing records (Sales): the row ticks instead of opening. */
+  select?: { selected: boolean; disabled: boolean; onToggle: () => void };
+}) {
   const [open, setOpen] = useState(false);
   const status = a.kind === "debt_repayment" ? { label: "Debt payment", tone: "info" as BadgeTone } : STATUS[a.payment_status] ?? STATUS.paid;
   const note = cleanSaleNotes(a.notes);
   return (
     <li className="border-b border-ra-line-soft last:border-0">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="w-full flex items-center gap-3 px-4 py-3.5 text-left hover:bg-ra-wash transition-colors">
+      <button
+        type="button"
+        onClick={() => (select ? !select.disabled && select.onToggle() : setOpen((o) => !o))}
+        aria-expanded={select ? undefined : open}
+        aria-pressed={select ? select.selected : undefined}
+        aria-disabled={select?.disabled || undefined}
+        title={select?.disabled ? (a.pending ? "Available once this has synced" : "Only sales can be chosen") : undefined}
+        className={`w-full flex items-center gap-3 px-4 py-3.5 text-left transition-colors ${select?.disabled ? "opacity-50 cursor-default" : "hover:bg-ra-wash"} ${select?.selected ? "bg-ra-wash" : ""}`}
+      >
+        {select && (
+          <span
+            aria-hidden="true"
+            className={`w-[22px] h-[22px] rounded-full border-2 inline-flex items-center justify-center shrink-0 ${select.selected ? "bg-ra-ink border-ra-ink text-ra-on-ink" : "border-ra-line-strong"}`}
+          >
+            {select.selected && <Icon name="check" size={13} />}
+          </span>
+        )}
         <span className={`w-10 h-10 rounded-[12px] inline-flex items-center justify-center shrink-0 ${a.kind === "sale" ? "bg-ra-brand-tint text-ra-brand-text" : "bg-ra-blue-tint text-ra-blue-text"}`}>
           <Icon name={a.kind === "sale" ? "receipt" : "credit-card"} size={20} />
         </span>
@@ -41,7 +66,7 @@ export function ActivityRow({ a, showDay }: { a: ShownActivity; showDay?: boolea
           </span>
         </span>
       </button>
-      {open && (
+      {open && !select && (
         <div className="px-4 pb-4 pl-[68px] text-[14px] text-ra-graphite">
           {a.items && a.items.length > 0 && (
             <ul className="mb-2">

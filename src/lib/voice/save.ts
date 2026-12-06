@@ -9,16 +9,22 @@
 import { branchStock, localDateString } from "@/lib/data/queries";
 import {
   buildDebt,
+  buildDebtDelete,
   buildExpense,
+  buildExpenseDelete,
   buildNewProduct,
   buildRepayment,
+  buildRepaymentDelete,
   buildRestock,
   buildSale,
+  buildSaleDelete,
+  newId,
   submitBatch,
   type Batch,
+  type Step,
 } from "@/lib/data/save";
 import { getDefaultBundleSize, getSaleUnitOption, usesCustomBundleSize } from "@/lib/shared/saleUnits";
-import type { CartItem, Customer, CustomerDebt, PaymentStatus, Product, Supplier } from "@/lib/shared/types";
+import type { CartItem, Customer, CustomerDebt, PaymentStatus, Product, RevenueActivity, Supplier } from "@/lib/shared/types";
 import type { VoiceDraft } from "./types";
 
 const round2 = (n: number) => Number(n.toFixed(2));
@@ -41,6 +47,93 @@ export interface SavedVoiceRecord {
   summary: string;
   /** True when it waits on this device to be sent (offline). */
   queued: boolean;
+  /** What takes it back (Undo), newest record first when several are undone. */
+  undo: Batch[];
+}
+
+// ─── Undo (the phone's undoVoiceRecord) ─────────────────────────────────────
+
+type Row = Record<string, unknown>;
+const rowsOf = (batch: Batch, table: string): Row[] =>
+  batch.steps.filter((s) => s.op === "insert" && s.table === table).map((s) => s.row as Row);
+const undoBatch = (kind: string, steps: Step[], summary: string): Batch => ({ id: newId(), kind, steps, summary, createdAt: new Date().toISOString() });
+
+/** The batches that take back what these batches saved, in the order to send them. */
+function undoFor(draft: VoiceDraft, batches: Batch[], ctx: SaveContext): Batch[] {
+  const out: Batch[] = [];
+  for (const batch of [...batches].reverse()) {
+    switch (draft.kind) {
+      case "sale": {
+        const sale = rowsOf(batch, "sales")[0];
+        if (!sale) break;
+        const items = rowsOf(batch, "sale_items").map((i) => ({
+          product_id: i.product_id as string,
+          product_name: "",
+          quantity: Number(i.stock_quantity ?? i.quantity),
+          total_price: Number(i.total_price),
+        }));
+        const activity = {
+          id: sale.id as string,
+          sale_id: sale.id as string,
+          kind: "sale",
+          reference: sale.sale_number as string,
+          customer_name: draft.customer?.name ?? "Walk-in Customer",
+          total_amount: Number(sale.total_amount),
+          amount_paid: Number(sale.amount_paid),
+          amount_owed: Number(sale.amount_owed),
+          payment_status: sale.payment_status as string,
+          payment_method: sale.payment_method as string,
+          created_at: sale.created_at as string,
+          items,
+        } as unknown as RevenueActivity;
+        out.push(buildSaleDelete(activity, ctx.branchId, ctx.products));
+        break;
+      }
+      case "debt_payment": {
+        const row = rowsOf(batch, "debt_repayments")[0];
+        const shown = (batch.meta as { activity?: RevenueActivity } | undefined)?.activity;
+        if (row && shown) out.push(buildRepaymentDelete({ ...shown, id: row.id as string }));
+        break;
+      }
+      case "new_debt": {
+        const row = rowsOf(batch, "customer_debts")[0];
+        if (row) out.push(buildDebtDelete(row.id as string, draft.customer.name));
+        break;
+      }
+      case "expense": {
+        const row = rowsOf(batch, "expenses")[0];
+        if (row) out.push(buildExpenseDelete(row.id as string, draft.description));
+        break;
+      }
+      case "add_stock": {
+        // The purchase takes its stock with it; then the new product goes, or
+        // a restocked product gets its earlier prices back.
+        const purchase = rowsOf(batch, "purchases")[0];
+        const newProduct = rowsOf(batch, "products")[0];
+        const steps: Step[] = [];
+        if (purchase) steps.push({ op: "purchase_delete", purchase_id: purchase.id });
+        if (newProduct) {
+          steps.push({ op: "product_remove", id: newProduct.id, business_id: ctx.businessId });
+        } else {
+          const prices = batch.steps.find((s) => s.op === "product_prices");
+          const before = prices ? ctx.products.find((p) => p.id === prices.id) : undefined;
+          if (before) {
+            steps.push({ op: "product_prices", id: before.id, cost_price: Number(before.cost_price ?? 0), selling_price: Number(before.selling_price ?? 0) });
+            if (batch.steps.some((s) => s.op === "sale_items_cost")) steps.push({ op: "sale_items_cost", product_id: before.id, cost_price: Number(before.cost_price ?? 0) });
+          }
+        }
+        if (steps.length) out.push(undoBatch("purchase_delete", steps, "Stock from voice taken back"));
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/** Takes back one saved record. */
+export async function undoVoiceRecord(record: SavedVoiceRecord, ctx: Pick<SaveContext, "userId" | "businessId" | "branchId">) {
+  for (const batch of record.undo) await submitBatch(batch, { userId: ctx.userId, businessId: ctx.businessId, branchId: ctx.branchId });
+  sent.delete(record.key);
 }
 
 const built = new Map<string, { draft: string; batches: Batch[]; summary: string }>();
@@ -185,7 +278,7 @@ export async function saveVoiceDraft(draft: VoiceDraft, key: string, transcript:
     const state = await submitBatch(batch, { userId: ctx.userId, businessId: ctx.businessId, branchId: ctx.branchId });
     if (state === "queued") queued = true;
   }
-  const record = { key, summary: plan.summary, queued };
+  const record: SavedVoiceRecord = { key, summary: plan.summary, queued, undo: undoFor(draft, plan.batches, ctx) };
   sent.set(key, record);
   built.delete(key);
   return record;

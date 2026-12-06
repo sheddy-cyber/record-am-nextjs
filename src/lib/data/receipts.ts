@@ -8,7 +8,9 @@
 import { db } from "@/lib/client/db";
 import { readForgivenTag } from "@/lib/shared/noteTags";
 import { readMixedPaymentNote } from "@/lib/shared/records";
+import { cleanSaleNotes } from "@/lib/shared/records";
 import {
+  mergedReceiptFigures,
   paymentReceiptFigures,
   paymentReceiptNumber,
   saleReceiptFigures,
@@ -17,6 +19,7 @@ import {
   type ReceiptFigures,
   type ReceiptItemRow,
   type RecordedSplit,
+  receiptItemLines,
 } from "@/lib/shared/receiptFigures";
 import type { RevenueActivity } from "@/lib/shared/types";
 
@@ -29,6 +32,8 @@ export interface ReceiptView {
   items: ReceiptItemRow[];
   figures: ReceiptFigures;
   notes?: string | null;
+  /** A combined receipt: the sale numbers it adds together. */
+  mergedFrom?: string[];
 }
 
 /** The cash/transfer split kept in an older record's note, if any. */
@@ -194,4 +199,61 @@ export async function loadReceipt(a: RevenueActivity, includeCosts: boolean): Pr
     if (!offline) throw err;
     return { view: receiptFromActivity(a), fromDevice: true };
   }
+}
+
+const WALK_IN = /^walk[- ]?in( customer)?$/i;
+
+/**
+ * One receipt for several sales (the phone's Merge receipt): each sale's
+ * figures added together, items with the same name and price grouped, and
+ * the named customer if any. Nothing is saved; it is a receipt to share.
+ */
+export async function loadMergedReceipt(sales: RevenueActivity[], includeCosts: boolean): Promise<{ view: ReceiptView; fromDevice: boolean }> {
+  const parts = await Promise.all(sales.map((a) => loadReceipt(a, includeCosts)));
+  // Oldest first, as they were sold.
+  parts.sort((x, y) => x.view.createdAt.localeCompare(y.view.createdAt));
+  const figures = mergedReceiptFigures(parts.map((p) => p.view.figures));
+
+  const grouped = new Map<string, ReceiptItemRow>();
+  for (const { view } of parts) {
+    // Lines as each receipt shows them (scaled when more than the total was paid).
+    for (const line of receiptItemLines(view.items, view.figures)) {
+      const key = `${line.name.trim().toLowerCase()}__${line.unitPrice}`;
+      const found = grouped.get(key);
+      if (found) {
+        found.quantity = Number(found.quantity) + line.quantity;
+        found.total_price = Math.round((Number(found.total_price) + line.lineTotal) * 100) / 100;
+        found.discount_amount = Number(found.discount_amount) + line.discount;
+      } else {
+        grouped.set(key, { id: key, product_name: line.name, quantity: line.quantity, unit_price: line.unitPrice, total_price: line.lineTotal, discount_amount: line.discount });
+      }
+    }
+  }
+
+  const customer =
+    parts.map((p) => p.view.customer).find((c) => c?.name?.trim() && !WALK_IN.test(c.name.trim())) ??
+    parts.map((p) => p.view.customer).find((c) => c?.name?.trim()) ??
+    null;
+  const notes = parts
+    .map((p) => cleanSaleNotes(p.view.notes))
+    .filter((n) => n && !n.toLowerCase().startsWith("combined receipt for"))
+    .join(" · ");
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, "0");
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const number = `MRG-${dd}${mm}-${Math.floor(1000 + Math.random() * 9000)}`;
+  return {
+    view: {
+      number,
+      createdAt: now.toISOString(),
+      customer,
+      items: [...grouped.values()],
+      notes: notes || null,
+      // The lines above are already scaled for any overpaid sale; scaling the
+      // combined lines again would spread one sale's overpayment over all.
+      figures: { ...figures, overpaid: false },
+      mergedFrom: parts.map((p) => p.view.number),
+    },
+    fromDevice: parts.some((p) => p.fromDevice),
+  };
 }

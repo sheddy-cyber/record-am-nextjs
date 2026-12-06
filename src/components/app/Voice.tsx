@@ -4,7 +4,7 @@
 // → answer a question if one is needed → check and edit the cards → Save.
 
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
 import Sheet from "@/components/app/Sheet";
 import Icon from "@/components/ra/Icon";
@@ -14,8 +14,8 @@ import { useLoader } from "@/lib/data/useLoader";
 import { EXPENSE_CATEGORIES } from "@/lib/shared/constants";
 import type { Customer } from "@/lib/shared/types";
 import { draftProblems, reallocatePayment, recalcSale } from "@/lib/voice/drafts";
-import { canRecord } from "@/lib/voice/recorder";
-import { setVoiceData, useVoice, voice } from "@/lib/voice/store";
+import { canRecord, canSpeak } from "@/lib/voice/recorder";
+import { setSpeaking, setVoiceData, UNDO_SECONDS, useVoice, voice } from "@/lib/voice/store";
 import type { StockLine, VoiceDraft, VoicePayMethod } from "@/lib/voice/types";
 
 const EXAMPLES = [
@@ -99,7 +99,7 @@ function VoiceSheet({ onClose }: { onClose: () => void }) {
     if (thinking) return { title: "One moment", subtitle: "Working out what to record" };
     if (asking) return { title: "One question", subtitle: undefined };
     if (reviewing) return { title: "Check, then save", subtitle: "Nothing is recorded until you click Save." };
-    if (s.stage === "saved") return { title: "Saved", subtitle: undefined };
+    if (s.stage === "saved") return { title: s.undone ? "Undone" : "Saved", subtitle: undefined };
     if (s.stage === "error" && s.error) return { title: s.error.kind === "save" ? "Not saved" : ERROR_TITLES[s.error.kind] ?? "Let's try that again", subtitle: undefined };
     return { title: "Voice", subtitle: "Click the mic and speak, or type." };
   })();
@@ -187,20 +187,34 @@ function VoiceSheet({ onClose }: { onClose: () => void }) {
           </div>
         )}
 
-        {s.stage === "saved" && (
-          <div className="flex flex-col items-center gap-2.5 py-3 text-center">
-            <span className="w-14 h-14 rounded-full bg-ra-green-tint text-ra-green-text inline-flex items-center justify-center mb-1">
-              <Icon name="check" size={28} />
-            </span>
-            {s.saved.map((r) => (
-              <p key={r.key} className="text-[15px] font-medium">
-                {r.summary}
-              </p>
-            ))}
-            {s.saved.some((r) => r.queued) && <p className="text-[14px] text-ra-stone">Saved on this device. It will be sent when you&apos;re back online.</p>}
-            <p className="text-[13px] text-ra-stone">To change or remove it, open it from its own screen.</p>
-          </div>
-        )}
+        {s.stage === "saved" &&
+          (s.undone ? (
+            <div className="flex flex-col items-center gap-2.5 py-3 text-center">
+              <span className="w-14 h-14 rounded-full bg-ra-paper-deep text-ra-graphite inline-flex items-center justify-center mb-1">
+                <Icon name="refresh" size={26} />
+              </span>
+              <p className="text-[15px] font-medium">Nothing from that command is recorded.</p>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-2.5 py-3 text-center">
+              <span className="w-14 h-14 rounded-full bg-ra-green-tint text-ra-green-text inline-flex items-center justify-center mb-1">
+                <Icon name="check" size={28} />
+              </span>
+              {s.saved.map((r) => (
+                <p key={r.key} className="text-[15px] font-medium">
+                  {r.summary}
+                </p>
+              ))}
+              {s.saved.some((r) => r.queued) && <p className="text-[14px] text-ra-stone">Saved on this device. It will be sent when you&apos;re back online.</p>}
+              {s.error?.kind === "undo" ? (
+                <Notice tone="danger" className="text-left w-full">
+                  {s.error.message} {s.error.suggestion}
+                </Notice>
+              ) : (
+                <p className="text-[13px] text-ra-stone">Changed your mind? Undo it now, or later from its own screen.</p>
+              )}
+            </div>
+          ))}
 
         {s.stage === "error" && s.error && s.error.kind !== "save" && (
           <div className="flex flex-col gap-3">
@@ -266,9 +280,13 @@ function VoiceSheet({ onClose }: { onClose: () => void }) {
           </div>
         ) : s.stage === "saved" ? (
           <div className="flex gap-2.5 pt-1">
-            <Button variant="secondary" size="lg" className="flex-1" onClick={() => voice.open()}>
-              Say another
-            </Button>
+            {!s.undone && s.saved.length > 0 ? (
+              <UndoButton undoing={s.undoing} />
+            ) : (
+              <Button variant="secondary" size="lg" className="flex-1" onClick={() => voice.open()}>
+                Say another
+              </Button>
+            )}
             <Button size="lg" className="flex-[1.25]" onClick={close}>
               Done
             </Button>
@@ -324,12 +342,51 @@ function VoiceSheet({ onClose }: { onClose: () => void }) {
           </div>
         )}
         {s.stage === "saved" || reviewing ? null : (
-          <p className="text-[12.5px] text-ra-stone text-center -mt-1">
-            Prefer the forms? <Link href="/app/sales/new" onClick={close} className="font-medium text-ra-brand-text hover:opacity-70">Record a sale</Link>
-          </p>
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12.5px] text-ra-stone -mt-1">
+            <span>
+              Prefer the forms?{" "}
+              <Link href="/app/sales/new" onClick={close} className="font-medium text-ra-brand-text hover:opacity-70">
+                Record a sale
+              </Link>
+            </span>
+            {canSpeak() && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={s.speakOn}
+                onClick={() => setSpeaking(!s.speakOn)}
+                className="inline-flex items-center gap-1.5 font-medium hover:text-ra-ink"
+              >
+                <span className={`relative w-7 h-4 rounded-full transition-colors ${s.speakOn ? "bg-ra-brand" : "bg-ra-line-strong"}`}>
+                  <span className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-[left] ${s.speakOn ? "left-[14px]" : "left-0.5"}`} />
+                </span>
+                Read questions aloud
+              </button>
+            )}
+          </div>
         )}
       </div>
     </Sheet>
+  );
+}
+
+/** Undo for a few seconds after saving, then "Say another" (the phone's Undo · 10). */
+function UndoButton({ undoing }: { undoing: boolean }) {
+  const [left, setLeft] = useState(UNDO_SECONDS);
+  useEffect(() => {
+    const timer = setInterval(() => setLeft((n) => Math.max(0, n - 1)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  if (left === 0 && !undoing)
+    return (
+      <Button variant="secondary" size="lg" className="flex-1" onClick={() => voice.open()}>
+        Say another
+      </Button>
+    );
+  return (
+    <Button variant="secondary" size="lg" className="flex-1" loading={undoing} onClick={() => void voice.undo()}>
+      Undo · {left}
+    </Button>
   );
 }
 

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/client/api";
 import { clearPendingSignOut } from "@/lib/client/clearLocalData";
+import { rememberSignIn, type SignedInAs } from "@/lib/client/session";
 import { AccentLink } from "@/components/auth/AuthShell";
 import { Button, Field, Notice, PasswordInput, TextInput } from "@/components/ra/ui";
 
@@ -17,11 +18,13 @@ export default function LoginForm() {
     const email = String(form.get("email") ?? "");
     setBusy(true);
     setError(null);
-    const res = await api<{ next: string }>("/api/auth/login", {
+    const res = await api<{ next: string; me?: SignedInAs }>("/api/auth/login", {
       body: { email, password: form.get("password") },
     });
     if (res.ok) {
       clearPendingSignOut();
+      // The app opens straight away; it still checks with the server alongside.
+      if (res.me) await rememberSignIn(res.me);
       window.location.assign(res.next);
       return;
     }

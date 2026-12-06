@@ -26,9 +26,11 @@ export const canManagePurchases = canManageStock;
  * to, and only see that branch.
  */
 export async function loadBusinessContext(userId: string): Promise<BusinessContext | null> {
+  // The membership, its business with that business's branches, and the
+  // assigned branch, in one request (opening the app waits on this).
   const { data: membership, error } = await db()
     .from("business_members")
-    .select("*, businesses(*), branches(*)")
+    .select("*, businesses(*, all_branches:branches(*)), branches(*)")
     .eq("user_id", userId)
     .eq("is_active", true)
     .limit(1)
@@ -36,18 +38,14 @@ export async function loadBusinessContext(userId: string): Promise<BusinessConte
   if (error) throw error;
   if (!membership) return null;
 
-  const business = membership.businesses as Business;
+  const { all_branches: branchRows, ...business } = membership.businesses as Business & { all_branches?: Branch[] };
   const role = membership.role as UserRole;
   const assigned = (membership.branches as Branch | null) ?? null;
 
-  const { data: branchRows, error: branchError } = await db()
-    .from("branches")
-    .select("*")
-    .eq("business_id", business.id)
-    .order("is_main", { ascending: false })
-    .order("created_at", { ascending: true });
-  if (branchError) throw branchError;
-  const all = ((branchRows ?? []) as Branch[]).filter((b) => b.is_active !== false);
+  // Main branch first, then oldest first.
+  const all = ((branchRows ?? []) as Branch[])
+    .filter((b) => b.is_active !== false)
+    .sort((a, b) => Number(Boolean(b.is_main)) - Number(Boolean(a.is_main)) || String(a.created_at).localeCompare(String(b.created_at)));
 
   let branch: Branch | undefined;
   let branches: Branch[];
