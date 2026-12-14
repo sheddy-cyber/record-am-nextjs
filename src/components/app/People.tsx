@@ -143,7 +143,10 @@ export function StatementSheet({
   totalTrade,
   owed,
   onClose,
+  periodLabel,
 }: {
+  /** For a chosen period (the phone's date filter): shown on the statement. */
+  periodLabel?: string;
   kind: "customer" | "supplier";
   person: StatementPerson;
   /** Customers: every sale and payment with the balance after each. */
@@ -184,6 +187,7 @@ export function StatementSheet({
             <p className="text-[15px] font-semibold mt-4">{title}</p>
             <p className="text-white/85 text-[13px] font-medium mt-0.5">{person.name}</p>
             {contact ? <p className="text-white/60 text-[11px] mt-0.5">{contact}</p> : null}
+            {periodLabel ? <p className="text-white/75 text-[11.5px] mt-1.5">Period: {periodLabel}</p> : null}
           </div>
           <div className="flex border-b border-ra-line">
             {metrics.map((m) => (
@@ -194,7 +198,11 @@ export function StatementSheet({
             ))}
           </div>
           <p className="px-4 pt-3 pb-2 text-[11px] text-ra-stone">
-            {ledger ? "Whole account. Every sale and payment in date order, with what was owed after each." : `Latest ${rows.length} goods records.`}
+            {periodLabel
+              ? `${periodLabel}. ${ledger ? `Opening balance brought forward: ${naira(ledger.openingBalance)}. ` : ""}Every ${ledger ? "sale and payment" : "goods record"} in the period, in date order.`
+              : ledger
+                ? "Whole account. Every sale and payment in date order, with what was owed after each."
+                : `Latest ${rows.length} goods records.`}
           </p>
           {rows.length === 0 ? (
             <p className="px-4 py-6 text-center text-ra-stone">No activity yet.</p>

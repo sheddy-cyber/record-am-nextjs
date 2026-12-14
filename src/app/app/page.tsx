@@ -1,20 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
+import { useMemo, useSyncExternalStore } from "react";
 import { firstName, useAppSession } from "@/components/app/AppSession";
-import { BusinessBadge } from "@/components/app/AppShell";
+import Avatar from "@/components/app/Avatar";
+import { BranchPill } from "@/components/app/BranchSwitcher";
 import { useBusiness } from "@/components/app/Business";
+import BusinessAvatar from "@/components/app/BusinessAvatar";
 import { InstallCard } from "@/components/app/Install";
-import { PageHeader } from "@/components/app/Page";
+import { outboxCounts } from "@/components/app/SyncStatus";
 import { VoiceButton } from "@/components/app/Voice";
-import { ActivityRow, EmptyRow, ListCard, LoadError, SavedCopyNote } from "@/components/app/records";
+import { LoadError, SavedCopyNote } from "@/components/app/records";
 import Icon, { type IconName } from "@/components/ra/Icon";
-import { count, naira, nairaParts } from "@/lib/format";
-import { branchStock, fetchDashboard, stockAlerts, withTodayProfit } from "@/lib/data/queries";
-import { overlayDashboard } from "@/lib/data/overlay";
-import { useMemo } from "react";
+import { setAmountsVisible, useAmountsVisible } from "@/lib/client/amountsVisible";
+import { useNotifications } from "@/lib/client/notifications";
+import { count, naira, nairaParts, timeOf } from "@/lib/format";
+import { useOutbox, syncOutbox } from "@/lib/data/outbox";
+import { overlayDashboard, overlayDebts, type ShownActivity } from "@/lib/data/overlay";
+import { branchStock, fetchDashboard, fetchOpenDebts, stockAlerts, withTodayProfit } from "@/lib/data/queries";
 import { useLoader } from "@/lib/data/useLoader";
+import { CURRENCY_SYMBOL } from "@/lib/shared/constants";
 
 // Same greeting rule as the phone app's Home.
 const greeting = () => {
@@ -25,17 +31,34 @@ const greeting = () => {
 };
 const noop = () => () => {};
 
+/** The phone's quick actions: Sell, Add stock, Expense, Debt. */
+const QUICK: { icon: IconName; label: string; href: string; primary?: boolean; stockOnly?: boolean }[] = [
+  { icon: "receipt", label: "Sell", href: "/app/sales/new", primary: true },
+  { icon: "box", label: "Add stock", href: "/app/stock/new", stockOnly: true },
+  { icon: "cash", label: "Expense", href: "/app/expenses/new" },
+  { icon: "user", label: "Debt", href: "/app/debts/new" },
+];
+
+type Attention = { key: string; icon: IconName; tone: "danger" | "warning" | "neutral"; title: string; detail: string; href?: string; onClick?: () => void };
+
 export default function HomePage() {
-  const { session } = useAppSession();
+  const { session, online } = useAppSession();
   const b = useBusiness();
+  const router = useRouter();
   const hello = useSyncExternalStore(noop, greeting, () => "Welcome");
   const today = useSyncExternalStore(
     noop,
-    () => new Intl.DateTimeFormat("en-NG", { weekday: "long", day: "numeric", month: "long" }).format(new Date()),
+    () => new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" }).format(new Date()),
     () => "",
   );
+  const visible = useAmountsVisible(b.business.id);
+  const unread = useNotifications(b.userId).filter((n) => !n.read).length;
+  const outbox = useOutbox();
+  const { waiting, failed } = outboxCounts(outbox.items);
+
   // Loads alongside the products; reloads after every save.
   const dash = useLoader(`dashboard:${b.branch.id}:${b.includeCosts}`, () => fetchDashboard(b.business.id, b.branch.id, b.includeCosts));
+  const debts = useLoader(`debts:${b.branch.id}`, () => fetchOpenDebts(b.business.id, b.branch.id));
   // Today's figures with records still waiting on this device; profit once
   // the products' costs are here; alerts from live stock.
   const d = useMemo(() => {
@@ -44,147 +67,275 @@ export default function HomePage() {
     return overlayDashboard(withProfit, b.pending, b.includeCosts);
   }, [dash.data, b.pending, b.includeCosts, b.products, b.productsReady]);
   const alerts = useMemo(() => stockAlerts(b.products, b.branch.id), [b.products, b.branch.id]);
+  const overdue = useMemo(
+    () => overlayDebts(debts.data ?? [], b.pending).filter((x) => x.due_date && new Date(x.due_date) < new Date() && x.status !== "settled").length,
+    [debts.data, b.pending],
+  );
   const hero = nairaParts(d?.todaySales ?? 0);
+  const outstanding = d?.outstandingDebts ?? 0;
+  const profit = d?.todayProfit ?? null;
+
+  // Only what genuinely needs a decision, in the phone's order.
+  const attention: Attention[] = [];
+  const unsynced = waiting + failed;
+  if (unsynced > 0)
+    attention.push({
+      key: "sync",
+      icon: outbox.syncing ? "refresh-cw" : "upload-cloud",
+      tone: failed > 0 ? "danger" : "neutral",
+      title: outbox.syncing ? "Syncing your records…" : `${unsynced} ${unsynced === 1 ? "record" : "records"} not yet synced`,
+      detail: !online ? "Will sync when you are back online" : failed > 0 ? "Some were refused. Open Sync to see why" : "Tap to sync now",
+      ...(failed > 0 || !online ? { href: "/app/sync" } : { onClick: () => void syncOutbox(b.userId) }),
+    });
+  if (alerts.out.length > 0)
+    attention.push({
+      key: "out",
+      icon: "alert-circle",
+      tone: "danger",
+      title: `${alerts.out.length} ${alerts.out.length === 1 ? "product is" : "products are"} out of stock`,
+      detail: "Restock before customers ask",
+      href: "/app/stock?filter=out",
+    });
+  if (alerts.low.length > 0)
+    attention.push({ key: "low", icon: "box", tone: "warning", title: `${alerts.low.length} running low`, detail: "Review stock levels", href: "/app/stock?filter=alerts" });
+  if (overdue > 0 || outstanding > 0)
+    attention.push({
+      key: "debts",
+      icon: "clock",
+      tone: overdue > 0 ? "warning" : "neutral",
+      title: overdue > 0 ? `${overdue} overdue ${overdue === 1 ? "debt" : "debts"}` : "Money owed to you",
+      detail: visible ? `${naira(outstanding)} outstanding` : "Outstanding balance hidden",
+      href: "/app/debts",
+    });
 
   return (
     <>
-      <PageHeader overline={today} title={`${hello}, ${firstName(session)}`} actions={<VoiceButton />} />
-      <BusinessBadge className="lg:hidden -mt-3 mb-6" />
+      {/* Header: date and greeting, then offline, notifications and the business. */}
+      <header className="mb-4 flex items-start gap-3">
+        <div className="flex-1 min-w-0">
+          <p className="text-[13px] font-medium text-ra-stone mb-1">{today}</p>
+          <h1 className="text-[30px] leading-[36px] lg:text-[34px] lg:leading-[40px] font-semibold tracking-[-0.9px] line-clamp-2">
+            {hello}
+            {firstName(session) ? `, ${firstName(session)}` : ""}
+          </h1>
+        </div>
+        <div className="flex items-center gap-2.5 pt-0.5 shrink-0">
+          <VoiceButton />
+          {!online && (
+            <Link href="/app/sync" aria-label="Offline" className="w-10 h-10 rounded-full bg-ra-red-tint text-ra-red-text inline-flex items-center justify-center">
+              <Icon name="wifi-off" size={19} />
+            </Link>
+          )}
+          <Link href="/app/notifications" aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"} className="relative w-10 h-10 rounded-full border border-ra-line bg-ra-card inline-flex items-center justify-center hover:border-ra-line-strong">
+            <Icon name="bell" size={19} />
+            {unread > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-ra-red text-white text-[11px] font-semibold inline-flex items-center justify-center ra-num">
+                {unread > 99 ? "99+" : unread}
+              </span>
+            )}
+          </Link>
+          <Link href="/app/settings" aria-label="Business settings" className="active:scale-[0.92] transition-transform">
+            <BusinessAvatar name={b.business.name || "My Business"} logoUrl={b.business.logo_url} size={38} />
+          </Link>
+        </div>
+      </header>
+      <BranchPill className="mb-6" />
 
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-6">
         {dash.error && <LoadError message="Couldn't refresh today's figures." onRetry={dash.reload} />}
         <SavedCopyNote at={dash.savedAt} />
 
+        {/* Today */}
         <section aria-label="Sales today">
-          <p className="text-[14px] font-medium text-ra-graphite">Sales today</p>
-          <p className="ra-num font-semibold tracking-[-1.3px] text-[44px] leading-[52px] lg:text-[52px] lg:leading-[60px] mt-1" aria-live="polite">
-            {d ? (
+          <div className="flex items-center justify-between max-w-[520px]">
+            <p className="text-[14px] font-medium text-ra-graphite">Sales today</p>
+            <button
+              type="button"
+              onClick={() => setAmountsVisible(b.business.id, !visible)}
+              aria-label={visible ? "Hide amounts" : "Show amounts"}
+              aria-pressed={!visible}
+              className="w-8 h-8 -mr-1.5 inline-flex items-center justify-center rounded-[10px] text-ra-stone hover:text-ra-ink hover:bg-ra-wash"
+            >
+              <Icon name={visible ? "eye" : "eye-off"} size={17} />
+            </button>
+          </div>
+          <p className="ra-num font-semibold tracking-[-1.2px] text-[46px] leading-[54px] lg:text-[52px] lg:leading-[60px] mt-0.5" aria-live="polite">
+            {!d ? (
+              <span className="inline-block w-48 h-11 rounded-[10px] bg-ra-paper-deep animate-pulse align-middle" />
+            ) : visible ? (
               <>
                 {hero.sign}
                 {hero.whole}
                 <span className="text-[26px] text-ra-stone tracking-[-0.4px]">.{hero.kobo}</span>
               </>
             ) : (
-              <span className="inline-block w-48 h-12 rounded-[12px] bg-ra-paper-deep animate-pulse align-middle" />
+              `${CURRENCY_SYMBOL} ••••••`
             )}
           </p>
           {d && (
-            <p className="text-[14px] font-medium text-ra-graphite ra-num mt-1.5 flex flex-wrap gap-x-3">
+            <p className="text-[14px] font-medium text-ra-graphite ra-num mt-1.5 flex flex-wrap items-center gap-2">
               <span>
-                {count(d.todaySalesCount)} {d.todaySalesCount === 1 ? "entry" : "entries"}
+                {count(d.todaySalesCount)} {d.todaySalesCount === 1 ? "sale" : "sales"}
               </span>
-              {d.todayProfit !== null && (
-                <span className={d.todayProfit >= 0 ? "text-ra-green-text" : "text-ra-red-text"}>Profit {naira(d.todayProfit)}</span>
+              {b.includeCosts && profit !== null && (
+                <>
+                  <Dot />
+                  <span className={profit >= 0 ? "text-ra-green-text" : "text-ra-red-text"}>
+                    {visible ? `${profit >= 0 ? "+" : "−"}${naira(Math.abs(profit))} profit` : "•••• profit"}
+                  </span>
+                </>
+              )}
+              {b.includeCosts && d.todayExpenses > 0 && (
+                <>
+                  <Dot />
+                  <span>{visible ? `${naira(d.todayExpenses)} spent` : "•••• spent"}</span>
+                </>
               )}
             </p>
           )}
         </section>
 
-        <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
-          <Quick href="/app/sales/new" icon="receipt" label="Record sale" primary />
-          {b.canManageStock ? <Quick href="/app/stock/new" icon="box" label="Add stock" /> : <Quick href="/app/stock" icon="box" label="Stock" />}
-          <Quick href="/app/expenses/new" icon="minus-circle" label="Expense" />
-          <Quick href="/app/debts" icon="credit-card" label="Debts" />
+        {/* Quick actions */}
+        <div className="grid grid-cols-4 gap-2.5 max-w-[640px]">
+          {QUICK.map((a) => {
+            const href = a.stockOnly && !b.canManageStock ? "/app/stock" : a.href;
+            const label = a.stockOnly && !b.canManageStock ? "Stock" : a.label;
+            return (
+              <Link
+                key={a.label}
+                href={href}
+                className={`flex flex-col items-center justify-center gap-1.5 min-h-[76px] px-1 rounded-[16px] text-[13px] font-semibold tracking-[-0.2px] text-center leading-tight transition-[transform,opacity] active:scale-[0.94] ${
+                  a.primary ? "bg-ra-ink text-ra-on-ink hover:opacity-90" : "bg-ra-card border border-ra-line text-ra-ink hover:border-ra-line-strong"
+                }`}
+              >
+                <Icon name={a.icon} size={22} />
+                {label}
+              </Link>
+            );
+          })}
         </div>
 
         <InstallCard />
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <Stat label="Expenses today" value={d ? naira(d.todayExpenses) : null} href="/app/expenses" />
-          <Stat label="Owed to you" value={d ? naira(d.outstandingDebts) : null} href="/app/debts" tone={d && d.outstandingDebts > 0 ? "red" : undefined} />
-          <Stat
-            label="Stock alerts"
-            value={b.productsLoading ? null : `${alerts.out.length} out · ${alerts.low.length} low`}
-            href="/app/stock?filter=alerts"
-            tone={alerts.out.length + alerts.low.length > 0 ? "amber" : undefined}
-          />
-        </div>
-
-        <div className="grid grid-cols-1 xl:grid-cols-[3fr_2fr] gap-5 items-start">
-          <ListCard
-            title="Recent activity"
-            action={
-              <Link href="/app/sales" className="text-[14px] font-medium text-ra-brand-text hover:opacity-70">
-                See all
-              </Link>
-            }
-            empty={d && d.recent.length === 0 ? <EmptyRow text="No sales or debt payments yet today. Record your first sale." /> : undefined}
-          >
-            {d ? d.recent.map((a) => <ActivityRow key={`${a.kind}-${a.id}`} a={a} showDay />) : <SkeletonRows />}
-          </ListCard>
-
-          <ListCard
-            title="Needs restocking"
-            action={
-              <Link href="/app/stock?filter=alerts" className="text-[14px] font-medium text-ra-brand-text hover:opacity-70">
-                Stock
-              </Link>
-            }
-            empty={!b.productsLoading && alerts.out.length + alerts.low.length === 0 ? <EmptyRow text="Nothing is running low." /> : undefined}
-          >
-            {!b.productsLoading ? (
-              [...alerts.out, ...alerts.low].slice(0, 6).map((p) => {
-                const qty = branchStock(p, b.branch.id);
-                return (
-                  <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-3 border-b border-ra-line-soft last:border-0">
-                    <span className="text-[15px] truncate">{p.name}</span>
-                    <span className={`text-[14px] font-medium ra-num shrink-0 ${qty <= 0 ? "text-ra-red-text" : "text-ra-amber-text"}`}>
-                      {qty <= 0 ? "Out of stock" : `${count(qty)} ${p.unit} left`}
-                    </span>
-                  </li>
-                );
-              })
+        <div className="grid grid-cols-1 xl:grid-cols-[3fr_2fr] gap-6 items-start">
+          {/* Recent activity */}
+          <section className="xl:order-1">
+            <div className="flex items-baseline justify-between mb-2.5">
+              <h2 className="text-[17px] font-semibold tracking-[-0.3px]">Recent activity</h2>
+              {d && d.recent.length > 0 && (
+                <Link href="/app/sales" className="text-[14px] font-medium text-ra-brand-text hover:opacity-70">
+                  See all
+                </Link>
+              )}
+            </div>
+            {!d ? (
+              <div className="rounded-[18px] bg-ra-card border border-ra-line h-[180px] animate-pulse" />
+            ) : d.recent.length === 0 ? (
+              <div className="rounded-[18px] bg-ra-card border border-ra-line flex flex-col items-center text-center px-6 py-7">
+                <Icon name="receipt" size={22} className="text-ra-pebble" />
+                <p className="mt-2 text-[15px] font-medium">No sales yet today</p>
+                <p className="mt-1 text-[13px] text-ra-stone max-w-[320px]">When you record a sale or a customer pays a debt, it shows up here.</p>
+              </div>
             ) : (
-              <SkeletonRows />
+              <ul className="rounded-[18px] bg-ra-card border border-ra-line overflow-hidden">
+                {d.recent.slice(0, 8).map((a) => (
+                  <RecentRow key={`${a.kind}-${a.id}`} a={a} hidden={!visible} onOpen={() => router.push(`/app/sales?open=${a.kind}:${a.id}`)} />
+                ))}
+              </ul>
             )}
-          </ListCard>
+          </section>
+
+          {/* Needs attention */}
+          {attention.length > 0 && (
+            <section className="xl:order-2">
+              <h2 className="text-[17px] font-semibold tracking-[-0.3px] mb-2.5">Needs attention</h2>
+              <ul className="rounded-[18px] bg-ra-card border border-ra-line overflow-hidden">
+                {attention.map((item) => (
+                  <li key={item.key} className="border-b border-ra-line-soft last:border-0">
+                    <AttentionRow item={item} />
+                  </li>
+                ))}
+              </ul>
+              {alerts.out.length + alerts.low.length > 0 && (
+                <ul className="mt-3 rounded-[18px] bg-ra-card border border-ra-line overflow-hidden">
+                  {[...alerts.out, ...alerts.low].slice(0, 6).map((p) => {
+                    const qty = branchStock(p, b.branch.id);
+                    return (
+                      <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-3 border-b border-ra-line-soft last:border-0">
+                        <span className="text-[14.5px] truncate">{p.name}</span>
+                        <span className={`text-[13.5px] font-medium ra-num shrink-0 ${qty <= 0 ? "text-ra-red-text" : "text-ra-amber-text"}`}>
+                          {qty <= 0 ? "Out of stock" : `${count(qty)} ${p.unit} left`}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          )}
         </div>
       </div>
     </>
   );
 }
 
-function Quick({ href, icon, label, primary }: { href: string; icon: IconName; label: string; primary?: boolean }) {
-  return (
-    <Link
-      href={href}
-      className={`flex flex-col items-center justify-center gap-1.5 min-h-[76px] px-1 rounded-[16px] text-[13px] font-medium text-center leading-tight transition-[transform,opacity] active:scale-[0.97] ${
-        primary ? "bg-ra-ink text-ra-on-ink hover:opacity-90" : "bg-ra-card border border-ra-line text-ra-ink hover:border-ra-line-strong"
-      }`}
-    >
-      <Icon name={icon} size={22} />
-      {label}
-    </Link>
-  );
-}
+const Dot = () => <span aria-hidden="true" className="w-[3px] h-[3px] rounded-full bg-ra-pebble" />;
 
-function Stat({ label, value, href, tone }: { label: string; value: string | null; href: string; tone?: "red" | "amber" }) {
-  return (
-    <Link href={href} className="rounded-[18px] bg-ra-card border border-ra-line p-4 hover:border-ra-line-strong transition-colors flex items-center justify-between gap-3">
-      <span>
-        <span className="block text-[13px] font-medium text-ra-stone">{label}</span>
-        {value === null ? (
-          <span className="block mt-1 w-24 h-6 rounded-[8px] bg-ra-paper-deep animate-pulse" />
-        ) : (
-          <span className={`block mt-0.5 text-[20px] font-semibold tracking-[-0.4px] ra-num ${tone === "red" ? "text-ra-red-text" : tone === "amber" ? "text-ra-amber-text" : ""}`}>
-            {value}
-          </span>
-        )}
-      </span>
-      <Icon name="chevron-right" size={18} className="text-ra-pebble" />
-    </Link>
-  );
-}
+const TONE = {
+  danger: "bg-ra-red-tint text-ra-red",
+  warning: "bg-ra-amber-tint text-ra-amber",
+  neutral: "bg-ra-paper-deep text-ra-graphite",
+};
+const TONE_CUT = { danger: "var(--ra-red-tint)", warning: "var(--ra-amber-tint)", neutral: "var(--ra-paper-deep)" };
 
-function SkeletonRows() {
-  return (
+function AttentionRow({ item }: { item: Attention }) {
+  const inner = (
     <>
-      {[0, 1, 2].map((i) => (
-        <li key={i} className="flex items-center gap-3 px-4 py-3.5 border-b border-ra-line-soft last:border-0">
-          <span className="w-10 h-10 rounded-[12px] bg-ra-paper-deep animate-pulse" />
-          <span className="flex-1 h-4 rounded bg-ra-paper-deep animate-pulse" />
-        </li>
-      ))}
+      <span style={{ ["--ra-icon-cut" as string]: TONE_CUT[item.tone] }} className={`w-9 h-9 rounded-[11px] inline-flex items-center justify-center shrink-0 ${TONE[item.tone]}`}>
+        <Icon name={item.icon} size={17} />
+      </span>
+      <span className="flex-1 min-w-0">
+        <span className="block text-[15px] font-medium truncate">{item.title}</span>
+        <span className="block text-[12.5px] text-ra-stone truncate">{item.detail}</span>
+      </span>
+      <Icon name="chevron-right" size={16} className="text-ra-pebble" />
     </>
+  );
+  const cls = "w-full flex items-center gap-3 px-3.5 py-3 text-left hover:bg-ra-wash";
+  return item.href ? (
+    <Link href={item.href} className={cls}>
+      {inner}
+    </Link>
+  ) : (
+    <button type="button" onClick={item.onClick} className={cls}>
+      {inner}
+    </button>
+  );
+}
+
+const methodName = (m?: string) => (m === "mixed" ? "Split payment" : m === "pos" ? "POS" : (m?.replace("_", " ") || "cash").replace(/^\w/, (c) => c.toUpperCase()));
+
+/** One sale or debt payment, as Home lists them on the phone. */
+function RecentRow({ a, hidden, onOpen }: { a: ShownActivity; hidden: boolean; onOpen: () => void }) {
+  const repayment = a.kind === "debt_repayment";
+  const name = a.customer_name || "Walk-in customer";
+  return (
+    <li className="border-b border-ra-line-soft last:border-0">
+      <button type="button" onClick={onOpen} className="w-full flex items-center gap-3 px-3.5 py-3 text-left hover:bg-ra-wash">
+        <Avatar name={a.customer_name || "Walk-in"} size={36} />
+        <span className="flex-1 min-w-0">
+          <span className="block text-[15px] font-medium truncate">{name}</span>
+          <span className="block text-[12.5px] text-ra-stone truncate">
+            {repayment ? "Debt payment" : a.items_summary || "Sale"} · {timeOf(a.created_at)}
+          </span>
+        </span>
+        <span className="text-right shrink-0">
+          <span className={`block text-[15px] font-semibold ra-num ${repayment ? "text-ra-green-text" : ""}`}>{hidden ? "••••" : `+${naira(a.amount_paid)}`}</span>
+          <span className={`block text-[12.5px] truncate ${a.pending ? "text-ra-amber-text" : a.amount_owed > 0 ? "text-ra-red-text" : "text-ra-stone"}`}>
+            {a.pending ? "Not synced" : a.amount_owed > 0 ? (hidden ? "Owes ••••" : `Owes ${naira(a.amount_owed)}`) : methodName(a.payment_method)}
+          </span>
+        </span>
+      </button>
+    </li>
   );
 }

@@ -6,12 +6,15 @@ import { useMemo, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
 import { StatementSheet, useQueryParam } from "@/components/app/People";
 import { PurchaseRow } from "@/components/app/PurchaseRow";
-import { EmptyRow, ListCard, LoadError, SavedCopyNote } from "@/components/app/records";
+import { LoadError, SavedCopyNote } from "@/components/app/records";
+import { DateRangeFilter } from "@/components/app/DateRangeFilter";
+import { AccountTotal, RecordsEmpty, StatStrip } from "@/components/app/summary";
+import { isInRange, periodPhrase, resolveDateRange, type DateRangeValue } from "@/lib/shared/dateRanges";
 import Sheet from "@/components/app/Sheet";
-import Icon from "@/components/ra/Icon";
+import Icon, { type IconName } from "@/components/ra/Icon";
 import { Button, ButtonLink, Notice } from "@/components/ra/ui";
 import { dbMessage } from "@/lib/client/db";
-import { dayOf, naira } from "@/lib/format";
+import { naira } from "@/lib/format";
 import { useOutbox } from "@/lib/data/outbox";
 import { overlayPurchases } from "@/lib/data/overlay";
 import { fetchSupplierDetail } from "@/lib/data/people";
@@ -27,6 +30,9 @@ export default function SupplierPage() {
   const detail = useLoader(id && b.includeCosts ? `supplier:${id}` : null, () => fetchSupplierDetail(id!, b.business.id));
   const outbox = useOutbox();
   const [statement, setStatement] = useState(false);
+  const [range, setRange] = useState<DateRangeValue>({ preset: "all" });
+  const resolved = resolveDateRange(range);
+  const filtered = Boolean(resolved.from && resolved.to);
   const [removing, setRemoving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,6 +54,7 @@ export default function SupplierPage() {
   if (detail.error && !d) return <LoadError message="Couldn't load this supplier." onRetry={detail.reload} />;
   if (!d) return detail.data === null ? <Missing /> : <p className="text-[14px] text-ra-stone">Loading supplier…</p>;
   const s = d.supplier;
+  const shown = purchases.filter((p) => isInRange(p.purchase_date || p.created_at.slice(0, 10), resolved.from, resolved.to));
   const changed = new Set(waiting.map((i) => i.meta!.purchase!.row.id));
   const owed =
     d.debts.filter((x) => !x.purchase_id || !changed.has(x.purchase_id)).reduce((sum, x) => sum + Number(x.balance), 0) +
@@ -83,61 +90,81 @@ export default function SupplierPage() {
       </div>
       <SavedCopyNote at={detail.savedAt} />
 
-      <div className="rounded-[22px] bg-ra-paper-deep p-5 mb-5">
-        <p className="text-[13.5px] font-medium text-ra-graphite">Total bought</p>
-        <p className="text-[34px] font-semibold tracking-[-1px] ra-num">{naira(bought)}</p>
-        <div className="grid grid-cols-3 gap-2 mt-3">
-          <Stat label="You owe" value={naira(owed)} red={owed > 0} />
-          <Stat label="Goods records" value={String(purchases.length)} />
-          <Stat label="Last delivery" value={last ? dayOf(last) : "—"} />
-        </div>
-        <div className="flex flex-wrap gap-2 mt-4">
-          {b.canManageStock && (
-            <ButtonLink href={`/app/purchases/new?supplier=${s.id}`} icon="plus" size="sm">
-              Record goods
-            </ButtonLink>
-          )}
-          {s.phone ? (
-            <ButtonLink href={`tel:${s.phone.replace(/\s+/g, "")}`} variant="secondary" icon="phone" size="sm" external>
-              Call
-            </ButtonLink>
-          ) : null}
-          <Button variant="secondary" icon="file-text" size="sm" onClick={() => setStatement(true)}>
-            Statement
-          </Button>
-          {b.canManageStock && (
-            <>
-              <ButtonLink href={`/app/suppliers/edit?id=${s.id}`} variant="secondary" icon="edit" size="sm">
-                Edit
-              </ButtonLink>
-              <Button variant="danger-soft" icon="trash" size="sm" onClick={() => setRemoving(true)}>
-                Remove
-              </Button>
-            </>
-          )}
-        </div>
+      <AccountTotal label="Total bought" amount={bought} note={`Across ${purchases.length} goods ${purchases.length === 1 ? "record" : "records"}`} />
+      <div className={`grid ${b.canManageStock ? "grid-cols-3" : "grid-cols-2"} gap-2.5 mt-5 max-w-[560px]`}>
+        {b.canManageStock && <Tile href={`/app/purchases/new?supplier=${s.id}`} icon="truck" label="Record goods" primary />}
+        {s.phone ? <Tile href={`tel:${s.phone.replace(/\s+/g, "")}`} icon="phone" label="Call" /> : <Tile href={`/app/suppliers/edit?id=${s.id}`} icon="edit-2" label="Edit" />}
+        <Tile onClick={() => setStatement(true)} icon="share-2" label="Statement" />
       </div>
+      <StatStrip
+        className="mt-3 mb-5 max-w-[560px]"
+        stats={[
+          { label: "Balance owed", value: naira(owed), tone: owed > 0 ? "danger" : undefined },
+          { label: "Goods records", value: String(purchases.length) },
+          { label: "Last delivery", value: last ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(last)) : "—" },
+        ]}
+      />
+      {b.canManageStock && (
+        <div className="flex gap-2 mb-5">
+          <ButtonLink href={`/app/suppliers/edit?id=${s.id}`} variant="secondary" icon="edit-2" size="sm">
+            Edit
+          </ButtonLink>
+          <Button variant="danger-soft" icon="trash-2" size="sm" onClick={() => setRemoving(true)}>
+            Remove
+          </Button>
+        </div>
+      )}
       {error && (
         <div className="mb-4">
           <Notice tone="danger">{error}</Notice>
         </div>
       )}
 
-      <ListCard
-        title="Goods bought"
-        action={
-          b.canManageStock ? (
+      <section>
+        <div className="flex items-baseline justify-between mb-2.5">
+          <h2 className="text-[17px] font-semibold tracking-[-0.3px]">Goods bought</h2>
+          {b.canManageStock && (
             <Link href={`/app/purchases/new?supplier=${s.id}`} className="text-[14px] font-medium text-ra-brand-text">
               Record goods
             </Link>
-          ) : undefined
-        }
-        empty={purchases.length === 0 ? <EmptyRow text="No goods recorded from this supplier yet." /> : undefined}
-      >
-        {purchases.map((p) => (
-          <PurchaseRow key={p.id} p={p} canEdit={b.canManageStock} hideSupplier />
-        ))}
-      </ListCard>
+          )}
+        </div>
+        <DateRangeFilter value={range} onChange={setRange} className="mb-3" />
+        {filtered && shown.length > 0 && (
+          <StatStrip
+            className="mb-3"
+            stats={[
+              { label: "Goods records", value: String(shown.length) },
+              { label: "Total", value: naira(shown.reduce((x, p) => x + Number(p.total_amount), 0)) },
+              { label: "Still owed", value: naira(shown.reduce((x, p) => x + Number(p.amount_owed), 0)), tone: shown.some((p) => Number(p.amount_owed) > 0) ? "danger" : undefined },
+            ]}
+          />
+        )}
+        {shown.length === 0 ? (
+          <RecordsEmpty
+            icon="package"
+            title={`No goods recorded ${periodPhrase(range)}`}
+            text={filtered ? "Try a different date range." : "Record goods bought to keep the balance and history up to date."}
+            action={
+              filtered ? (
+                <Button size="sm" variant="secondary" onClick={() => setRange({ preset: "all" })}>
+                  Show all time
+                </Button>
+              ) : b.canManageStock ? (
+                <ButtonLink href={`/app/purchases/new?supplier=${s.id}`} size="sm" variant="secondary" icon="plus">
+                  Record goods bought
+                </ButtonLink>
+              ) : undefined
+            }
+          />
+        ) : (
+          <ul className="rounded-[18px] bg-ra-card border border-ra-line overflow-hidden">
+            {shown.map((p) => (
+              <PurchaseRow key={p.id} p={p} canEdit={b.canManageStock} hideSupplier />
+            ))}
+          </ul>
+        )}
+      </section>
 
       {statement && (
         <StatementSheet
@@ -145,7 +172,8 @@ export default function SupplierPage() {
           person={s}
           totalTrade={bought}
           owed={owed}
-          lines={purchases.map((p) => ({
+          periodLabel={filtered ? resolved.label : undefined}
+          lines={shown.map((p) => ({
             reference: p.purchase_number,
             description: itemsSummary(p),
             date: p.purchase_date || p.created_at,
@@ -176,14 +204,6 @@ export default function SupplierPage() {
   );
 }
 
-function Stat({ label, value, red }: { label: string; value: string; red?: boolean }) {
-  return (
-    <div className="rounded-[14px] bg-ra-card px-3 py-2.5">
-      <p className="text-[12px] text-ra-stone">{label}</p>
-      <p className={`text-[16px] font-semibold ra-num mt-0.5 ${red ? "text-ra-red-text" : ""}`}>{value}</p>
-    </div>
-  );
-}
 
 function Missing() {
   return (
@@ -193,5 +213,26 @@ function Missing() {
         Back to suppliers
       </ButtonLink>
     </div>
+  );
+}
+
+function Tile({ href, onClick, icon, label, primary }: { href?: string; onClick?: () => void; icon: IconName; label: string; primary?: boolean }) {
+  const cls = `flex flex-col items-center justify-center gap-1.5 min-h-[72px] rounded-[16px] text-[13px] font-semibold tracking-[-0.2px] transition-transform active:scale-[0.94] ${
+    primary ? "bg-ra-ink text-ra-on-ink hover:opacity-90" : "bg-ra-card border border-ra-line hover:border-ra-line-strong"
+  }`;
+  const inner = (
+    <>
+      <Icon name={icon} size={21} />
+      {label}
+    </>
+  );
+  return href ? (
+    <Link href={href} className={cls}>
+      {inner}
+    </Link>
+  ) : (
+    <button type="button" onClick={onClick} className={cls}>
+      {inner}
+    </button>
   );
 }

@@ -5,13 +5,16 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
 import { StatementSheet, useQueryParam } from "@/components/app/People";
-import { ActivityRow, EmptyRow, ListCard, LoadError, SavedCopyNote } from "@/components/app/records";
+import { ActivityRow, LoadError, SavedCopyNote } from "@/components/app/records";
+import { DateRangeFilter } from "@/components/app/DateRangeFilter";
+import { AccountTotal, RecordGroup, RecordRow, RecordsEmpty, StatStrip } from "@/components/app/summary";
+import { periodPhrase, resolveDateRange, type DateRangeValue } from "@/lib/shared/dateRanges";
 import Sheet from "@/components/app/Sheet";
-import Icon from "@/components/ra/Icon";
+import Icon, { type IconName } from "@/components/ra/Icon";
 import { Button, ButtonLink, Notice } from "@/components/ra/ui";
 import { dbMessage } from "@/lib/client/db";
-import { dayOf, naira } from "@/lib/format";
-import { fetchCustomerDetail, fetchCustomerStatement } from "@/lib/data/people";
+import { naira } from "@/lib/format";
+import { fetchCustomerDetail, fetchCustomerSalesInRange, fetchCustomerStatement } from "@/lib/data/people";
 import { overlayActivities } from "@/lib/data/overlay";
 import { buildCustomerRemove, submitBatch } from "@/lib/data/save";
 import { useLoader } from "@/lib/data/useLoader";
@@ -24,12 +27,19 @@ export default function CustomerPage() {
   const id = useQueryParam("id");
   const detail = useLoader(id ? `customer:${id}:${b.includeCosts}` : null, () => fetchCustomerDetail(id!, b.business.id, b.includeCosts));
   const [statement, setStatement] = useState<CustomerStatement | null>(null);
+  const [range, setRange] = useState<DateRangeValue>({ preset: "all" });
+  const resolved = resolveDateRange(range);
+  const filtered = Boolean(resolved.from && resolved.to);
+  const [managing, setManaging] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const d = detail.data;
+  const inRange = useLoader(filtered && d && id ? `customer-range:${id}:${resolved.from}:${resolved.to}:${b.includeCosts}` : null, () =>
+    fetchCustomerSalesInRange(d!, b.business.id, b.includeCosts, resolved.from!, resolved.to!),
+  );
   const sales = useMemo(
     () => {
       if (!d) return [];
@@ -46,6 +56,13 @@ export default function CustomerPage() {
   const unpaid = (d?.debts ?? []).filter((x) => x.status !== "settled" && Number(x.balance) > 0);
   const owed = unpaid.reduce((s, x) => s + Number(x.balance), 0);
   const spent = sales.reduce((s, x) => s + Number(x.total_amount), 0);
+  const shownSales = filtered ? inRange.data ?? [] : sales;
+  const owedOn = (x: { amount_owed?: number; payment_status?: string }) => (x.payment_status === "forgiven" ? 0 : Number(x.amount_owed || 0));
+  const period = {
+    count: shownSales.length,
+    total: shownSales.reduce((s, x) => s + Number(x.total_amount || 0), 0),
+    owed: shownSales.reduce((s, x) => s + owedOn(x), 0),
+  };
 
   if (id === null) return <Missing />;
   if (detail.error && !d) return <LoadError message="Couldn't load this customer." onRetry={detail.reload} />;
@@ -56,7 +73,8 @@ export default function CustomerPage() {
     setPreparing(true);
     setError(null);
     try {
-      setStatement(await fetchCustomerStatement(d, b.business.id, b.includeCosts));
+      setStatement(await fetchCustomerStatement(d, b.business.id, b.includeCosts, filtered ? { from: resolved.from, to: resolved.to } : undefined));
+      setManaging(false);
     } catch (err) {
       setError(dbMessage(err as { message?: string }, "The statement couldn't be prepared. Check your connection."));
     } finally {
@@ -91,37 +109,26 @@ export default function CustomerPage() {
           <h1 className="text-[26px] lg:text-[30px] font-semibold tracking-[-0.8px] truncate">{c.name}</h1>
           <p className="text-[14px] text-ra-stone truncate">{[c.phone, c.email, c.address].filter(Boolean).join(" · ") || "Customer"}</p>
         </div>
+        <button type="button" onClick={() => setManaging(true)} aria-label="Manage customer" className="ml-auto w-10 h-10 inline-flex items-center justify-center rounded-[12px] hover:bg-ra-wash">
+          <Icon name="more-horizontal" size={20} />
+        </button>
       </div>
       <SavedCopyNote at={detail.savedAt} />
 
-      <div className="rounded-[22px] bg-ra-paper-deep p-5 mb-5">
-        <p className="text-[13.5px] font-medium text-ra-graphite">Total spent</p>
-        <p className="text-[34px] font-semibold tracking-[-1px] ra-num">{naira(spent)}</p>
-        <div className="grid grid-cols-3 gap-2 mt-3">
-          <Stat label="Balance owed" value={naira(owed)} red={owed > 0} />
-          <Stat label="Sales" value={String(sales.length)} />
-          <Stat label="Last sale" value={sales[0] ? dayOf(sales[0].created_at) : "—"} />
-        </div>
-        <div className="flex flex-wrap gap-2 mt-4">
-          <ButtonLink href={sellTo} icon="receipt" size="sm">
-            Record sale
-          </ButtonLink>
-          {c.phone ? (
-            <ButtonLink href={`tel:${c.phone.replace(/\s+/g, "")}`} variant="secondary" icon="phone" size="sm" external>
-              Call
-            </ButtonLink>
-          ) : null}
-          <Button variant="secondary" icon="file-text" size="sm" loading={preparing} onClick={openStatement}>
-            Statement
-          </Button>
-          <ButtonLink href={`/app/customers/edit?id=${c.id}`} variant="secondary" icon="edit" size="sm">
-            Edit
-          </ButtonLink>
-          <Button variant="danger-soft" icon="trash" size="sm" onClick={() => setRemoving(true)}>
-            Remove
-          </Button>
-        </div>
+      <AccountTotal label="Total spent" amount={spent} note={`Across ${sales.length} ${sales.length === 1 ? "sale" : "sales"}`} />
+      <div className="grid grid-cols-3 gap-2.5 mt-5 max-w-[560px]">
+        <ActionTile href={sellTo} icon="receipt" label="Record sale" primary />
+        {c.phone ? <ActionTile href={`tel:${c.phone.replace(/\s+/g, "")}`} icon="phone" label="Call" /> : <ActionTile href={`/app/customers/edit?id=${c.id}`} icon="edit-2" label="Edit" />}
+        <ActionTile onClick={openStatement} icon="share-2" label={preparing ? "Preparing…" : "Statement"} />
       </div>
+      <StatStrip
+        className="mt-3 mb-5 max-w-[560px]"
+        stats={[
+          { label: "Balance owed", value: naira(owed), tone: owed > 0 ? "danger" : undefined },
+          { label: "Sales", value: String(sales.length) },
+          { label: "Last sale", value: sales[0] ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(sales[0].created_at)) : "—" },
+        ]}
+      />
       {error && (
         <div className="mb-4">
           <Notice tone="danger">{error}</Notice>
@@ -129,36 +136,75 @@ export default function CustomerPage() {
       )}
 
       {unpaid.length > 0 && (
-        <div className="mb-5">
-          <ListCard title="Unpaid" action={<Link href="/app/debts" className="text-[14px] font-medium text-ra-brand-text">Record a payment</Link>}>
+        <section className="mb-6">
+          <div className="flex items-baseline justify-between mb-2.5">
+            <h2 className="text-[17px] font-semibold tracking-[-0.3px]">Unpaid</h2>
+            <Link href="/app/debts" className="text-[14px] font-medium text-ra-brand-text">
+              Record a payment
+            </Link>
+          </div>
+          <RecordGroup>
             {unpaid.map((x) => (
-              <li key={x.id} className="flex items-center gap-3 px-4 py-3.5 border-b border-ra-line-soft last:border-0">
-                <span className="flex-1 min-w-0">
-                  <span className="block text-[15px] font-medium">{dayOf(x.created_at)}</span>
-                  <span className="block text-[13px] text-ra-stone">
-                    {naira(x.original_amount)} · {naira(x.amount_paid)} paid{x.due_date ? ` · due ${dayOf(x.due_date)}` : ""}
-                  </span>
-                </span>
-                <span className="text-[15px] font-semibold ra-num text-ra-red-text">{naira(x.balance)}</span>
-              </li>
+              <RecordRow
+                key={x.id}
+                icon="alert-circle"
+                tint="red"
+                title={new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(x.created_at))}
+                detail={x.due_date ? `Due ${new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(x.due_date))}` : x.status === "partial" ? "Part paid" : "Not paid yet"}
+                amount={naira(x.balance)}
+                status={{ label: "Owed", tone: "danger" }}
+                href={`/app/debts/pay?id=${x.id}`}
+              />
             ))}
-          </ListCard>
-        </div>
+          </RecordGroup>
+        </section>
       )}
 
-      <ListCard
-        title="Sales"
-        action={
+      <section className="mt-2">
+        <div className="flex items-baseline justify-between mb-2.5">
+          <h2 className="text-[17px] font-semibold tracking-[-0.3px]">Sales</h2>
           <Link href={sellTo} className="text-[14px] font-medium text-ra-brand-text">
             Record sale
           </Link>
-        }
-        empty={sales.length === 0 ? <EmptyRow text="No sales to this customer yet." /> : undefined}
-      >
-        {sales.map((a) => (
-          <ActivityRow key={a.id} a={a} showDay />
-        ))}
-      </ListCard>
+        </div>
+        <DateRangeFilter value={range} onChange={setRange} className="mb-3" />
+        {filtered && inRange.data && shownSales.length > 0 && (
+          <StatStrip
+            className="mb-3"
+            stats={[
+              { label: "Sales", value: String(period.count) },
+              { label: "Total", value: naira(period.total) },
+              { label: "Still owed", value: naira(period.owed), tone: period.owed > 0 ? "danger" : undefined },
+            ]}
+          />
+        )}
+        {filtered && !inRange.data ? (
+          <div className="rounded-[18px] bg-ra-card border border-ra-line h-[120px] animate-pulse" />
+        ) : shownSales.length === 0 ? (
+          <RecordsEmpty
+            icon="shopping-bag"
+            title={`No sales ${periodPhrase(range)}`}
+            text={filtered ? "Try a different date range." : `Record a sale to keep ${c.name.split(" ")[0]}'s balance and history up to date.`}
+            action={
+              filtered ? (
+                <Button size="sm" variant="secondary" onClick={() => setRange({ preset: "all" })}>
+                  Show all time
+                </Button>
+              ) : (
+                <ButtonLink href={sellTo} size="sm" variant="secondary">
+                  Record sale
+                </ButtonLink>
+              )
+            }
+          />
+        ) : (
+          <ul className="rounded-[18px] bg-ra-card border border-ra-line overflow-hidden">
+            {shownSales.map((a) => (
+              <ActivityRow key={a.id} a={a} showDay />
+            ))}
+          </ul>
+        )}
+      </section>
 
       {statement && (
         <StatementSheet
@@ -167,8 +213,30 @@ export default function CustomerPage() {
           ledger={statement}
           totalTrade={spent}
           owed={statement.closingBalance}
+          periodLabel={filtered ? resolved.label : undefined}
           onClose={() => setStatement(null)}
         />
+      )}
+
+      {managing && (
+        <Sheet title={c.name} onClose={() => setManaging(false)}>
+          <ul className="rounded-[18px] border border-ra-line overflow-hidden mb-3">
+            <ManageRow href={`/app/customers/edit?id=${c.id}`} icon="edit-2" title="Edit customer" />
+            <ManageRow onClick={openStatement} icon="printer" title={filtered ? `Print statement (${resolved.label})` : "Print statement"} subtitle="Every sale and payment, with the running balance" />
+            <ManageRow href={`/app/debts/new?customer=${encodeURIComponent(c.name)}${c.phone ? `&phone=${encodeURIComponent(c.phone)}` : ""}`} icon="credit-card" title="Record debt" subtitle="Money owed that didn't come from a sale" />
+          </ul>
+          <ul className="rounded-[18px] border border-ra-line overflow-hidden">
+            <ManageRow
+              icon="trash-2"
+              title="Remove customer"
+              danger
+              onClick={() => {
+                setManaging(false);
+                setRemoving(true);
+              }}
+            />
+          </ul>
+        </Sheet>
       )}
 
       {removing && (
@@ -190,14 +258,6 @@ export default function CustomerPage() {
   );
 }
 
-function Stat({ label, value, red }: { label: string; value: string; red?: boolean }) {
-  return (
-    <div className="rounded-[14px] bg-ra-card px-3 py-2.5">
-      <p className="text-[12px] text-ra-stone">{label}</p>
-      <p className={`text-[16px] font-semibold ra-num mt-0.5 ${red ? "text-ra-red-text" : ""}`}>{value}</p>
-    </div>
-  );
-}
 
 function Missing() {
   return (
@@ -207,5 +267,54 @@ function Missing() {
         Back to customers
       </ButtonLink>
     </div>
+  );
+}
+
+function ActionTile({ href, onClick, icon, label, primary }: { href?: string; onClick?: () => void; icon: IconName; label: string; primary?: boolean }) {
+  const cls = `flex flex-col items-center justify-center gap-1.5 min-h-[72px] rounded-[16px] text-[13px] font-semibold tracking-[-0.2px] transition-transform active:scale-[0.94] ${
+    primary ? "bg-ra-ink text-ra-on-ink hover:opacity-90" : "bg-ra-card border border-ra-line hover:border-ra-line-strong"
+  }`;
+  const inner = (
+    <>
+      <Icon name={icon} size={21} />
+      {label}
+    </>
+  );
+  return href ? (
+    <Link href={href} className={cls}>
+      {inner}
+    </Link>
+  ) : (
+    <button type="button" onClick={onClick} className={cls}>
+      {inner}
+    </button>
+  );
+}
+
+function ManageRow({ href, onClick, icon, title, subtitle, danger }: { href?: string; onClick?: () => void; icon: IconName; title: string; subtitle?: string; danger?: boolean }) {
+  const inner = (
+    <>
+      <span className={`w-9 h-9 rounded-[11px] inline-flex items-center justify-center shrink-0 ${danger ? "bg-ra-red-tint text-ra-red-text" : "bg-ra-paper-deep"}`}>
+        <Icon name={icon} size={18} />
+      </span>
+      <span className="flex-1 min-w-0">
+        <span className={`block text-[15px] font-medium ${danger ? "text-ra-red-text" : ""}`}>{title}</span>
+        {subtitle ? <span className="block text-[12.5px] text-ra-stone truncate">{subtitle}</span> : null}
+      </span>
+    </>
+  );
+  const cls = "w-full flex items-center gap-3 px-3.5 py-2.5 min-h-[56px] text-left hover:bg-ra-wash";
+  return (
+    <li className="border-b border-ra-line-soft last:border-0">
+      {href ? (
+        <Link href={href} className={cls}>
+          {inner}
+        </Link>
+      ) : (
+        <button type="button" onClick={onClick} className={cls}>
+          {inner}
+        </button>
+      )}
+    </li>
   );
 }

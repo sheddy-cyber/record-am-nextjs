@@ -1,3 +1,4 @@
+import Link from "next/link";
 import Icon, { type IconName } from "@/components/ra/Icon";
 
 /** Screen header, as on the app: optional overline, large title, one line under it. */
@@ -24,6 +25,29 @@ export function PageHeader({
   );
 }
 
+/** A sub-screen's header: back arrow, title, one line under it and actions on the right. */
+export function BackHeader({ href, onBack, title, subtitle, actions }: { href: string; onBack?: () => void; title: React.ReactNode; subtitle?: React.ReactNode; actions?: React.ReactNode }) {
+  const back = "w-10 h-10 -ml-2 inline-flex items-center justify-center rounded-[12px] hover:bg-ra-wash shrink-0";
+  return (
+    <div className="flex items-center gap-3 mb-6">
+      {onBack ? (
+        <button type="button" onClick={onBack} aria-label="Back" className={back}>
+          <Icon name="arrow-left" size={22} />
+        </button>
+      ) : (
+        <Link href={href} aria-label="Back" className={back}>
+          <Icon name="arrow-left" size={22} />
+        </Link>
+      )}
+      <div className="min-w-0 flex-1">
+        <h1 className="text-[28px] lg:text-[32px] leading-[1.15] font-semibold tracking-[-0.9px] truncate">{title}</h1>
+        {subtitle ? <p className="text-[15px] text-ra-graphite truncate">{subtitle}</p> : null}
+      </div>
+      {actions ? <div className="flex gap-2 shrink-0">{actions}</div> : null}
+    </div>
+  );
+}
+
 /** Quiet placeholder for screens still being built. */
 export function EmptyState({ icon, title, body }: { icon: IconName; title: string; body: React.ReactNode }) {
   return (
@@ -36,3 +60,4 @@ export function EmptyState({ icon, title, body }: { icon: IconName; title: strin
     </section>
   );
 }
+

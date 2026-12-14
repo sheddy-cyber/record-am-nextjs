@@ -37,7 +37,7 @@ export interface ReceiptView {
 }
 
 /** The cash/transfer split kept in an older record's note, if any. */
-function splitFromNote(notes?: string | null): RecordedSplit | null {
+export function splitFromNote(notes?: string | null): RecordedSplit | null {
   const found = readMixedPaymentNote(notes);
   return found.cashAmount == null && found.transferAmount == null
     ? null

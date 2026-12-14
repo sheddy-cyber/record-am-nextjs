@@ -4,6 +4,10 @@ import { useState } from "react";
 import { useAppSession } from "@/components/app/AppSession";
 import { useBusiness } from "@/components/app/Business";
 import { PageHeader } from "@/components/app/Page";
+import Sheet from "@/components/app/Sheet";
+import { showToast } from "@/components/app/Toast";
+import Icon from "@/components/ra/Icon";
+import { signOutEverywhereLocal } from "@/lib/client/clearLocalData";
 import { Badge, Button, Field, Notice, PasswordInput, TextInput } from "@/components/ra/ui";
 import { db, dbMessage } from "@/lib/client/db";
 import { buildProfileUpdate, submitBatch } from "@/lib/data/save";
@@ -16,9 +20,9 @@ export default function ProfilePage() {
   const b = useBusiness();
   const { session } = useAppSession();
   const profile = useLoader(`profile:${b.userId}`, async () => {
-    const { data, error } = await db().from("user_profiles").select("full_name, phone").eq("id", b.userId).maybeSingle();
+    const { data, error } = await db().from("user_profiles").select("full_name, phone, created_at").eq("id", b.userId).maybeSingle();
     if (error) throw error;
-    return (data ?? { full_name: "", phone: "" }) as { full_name: string | null; phone: string | null };
+    return (data ?? { full_name: "", phone: "" }) as { full_name: string | null; phone: string | null; created_at?: string };
   });
   return (
     <>
@@ -39,7 +43,38 @@ export default function ProfilePage() {
         </div>
         {profile.data ? <DetailsForm key={`${profile.data.full_name}|${profile.data.phone}`} initial={profile.data} onSaved={profile.reload} /> : <p className="text-[14px] text-ra-stone">Loading…</p>}
         <PasswordForm />
-        <p className="text-[13px] text-ra-stone">To delete your account, use My Profile in the Record Am app.</p>
+        <section className="rounded-[18px] bg-ra-card border border-ra-line p-4 sm:p-5">
+          <h2 className="text-[13px] font-medium text-ra-stone mb-2">Account Info</h2>
+          <dl>
+            {[
+              ...(b.staffId ? [{ label: "Staff ID", value: b.staffId, copy: true }] : []),
+              ...(b.branch.name ? [{ label: "Branch", value: b.branch.name }] : []),
+              { label: "Email", value: session.email || "-" },
+              {
+                label: "Member since",
+                value: profile.data?.created_at ? new Date(profile.data.created_at).toLocaleDateString("en-NG", { year: "numeric", month: "long" }) : "-",
+              },
+            ].map((row) => (
+              <div key={row.label} className="flex items-center justify-between gap-4 py-2.5 border-b border-ra-line last:border-0">
+                <dt className="text-[13px] text-ra-graphite">{row.label}</dt>
+                <dd className="text-[13px] font-medium text-right truncate flex items-center gap-2">
+                  {row.value}
+                  {"copy" in row && row.copy ? (
+                    <button
+                      type="button"
+                      aria-label="Copy staff ID"
+                      onClick={() => navigator.clipboard?.writeText(row.value).then(() => showToast("Staff ID copied"))}
+                      className="w-7 h-7 inline-flex items-center justify-center rounded-[8px] text-ra-stone hover:text-ra-ink hover:bg-ra-wash"
+                    >
+                      <Icon name="copy" size={14} />
+                    </button>
+                  ) : null}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+        <DangerZone />
       </div>
     </>
   );
@@ -128,5 +163,49 @@ function PasswordForm() {
         Update password
       </Button>
     </form>
+  );
+}
+
+/** The phone's Danger Zone: delete your account, after a clear warning. */
+function DangerZone() {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    const { error: err } = await db().rpc("delete_my_account");
+    if (err) {
+      setError(dbMessage(err, "Your account couldn't be deleted. Try again."));
+      setBusy(false);
+      return;
+    }
+    await signOutEverywhereLocal();
+  };
+  return (
+    <section className="rounded-[18px] bg-ra-card border border-ra-red-border p-4 sm:p-5 mb-6">
+      <h2 className="text-[15px] font-bold text-ra-red-text mb-2">Danger Zone</h2>
+      <p className="text-[13px] text-ra-graphite mb-4">Permanently delete your account and all associated data. This action cannot be undone.</p>
+      <Button variant="danger-soft" icon="trash-2" full onClick={() => setAsking(true)}>
+        Delete Account
+      </Button>
+      {asking && (
+        <Sheet title="Delete Account" onClose={() => !busy && setAsking(false)}>
+          <p className="text-[15px] text-ra-graphite mb-5">
+            This cannot be undone. If you are the sole owner, your business and its records will be deleted. Team members keep the business history, but their name is removed from old records.
+            Owners of shared businesses must transfer ownership or remove active members first.
+          </p>
+          {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
+          <div className="flex gap-2.5">
+            <Button variant="secondary" full disabled={busy} onClick={() => setAsking(false)}>
+              Cancel
+            </Button>
+            <Button variant="danger" full loading={busy} onClick={remove}>
+              Delete
+            </Button>
+          </div>
+        </Sheet>
+      )}
+    </section>
   );
 }

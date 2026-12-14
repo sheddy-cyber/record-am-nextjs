@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { editCopyKey } from "@/components/app/SaleActions";
 import { useBusiness } from "@/components/app/Business";
 import { CustomerFields, MoneyInput, Segmented } from "@/components/app/fields";
+import BarcodeScanner, { type ScanFeedback } from "@/components/app/BarcodeScanner";
+import { AccountPicker, usePaymentAccounts } from "@/components/app/PaymentAccounts";
 import { LoadError } from "@/components/app/records";
 import Icon from "@/components/ra/Icon";
 import { Button, ButtonLink, Field, Notice, inputClass } from "@/components/ra/ui";
@@ -67,6 +69,11 @@ export default function NewSalePage() {
   const [customerPhone, setCustomerPhone] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [notes, setNotes] = useState("");
+  const [accountId, setAccountId] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const [scanFeedback, setScanFeedback] = useState<ScanFeedback | null>(null);
+  const accounts = usePaymentAccounts();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ number: string; total: number; owed: number; queued: boolean } | null>(null);
@@ -177,6 +184,32 @@ export default function NewSalePage() {
   };
   const update = (key: string, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
+  /** The phone's scan-to-cart: each code found adds one, or one more. */
+  const feedbackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const feedback = (message: string, type: "success" | "error" = "success") => {
+    clearTimeout(feedbackTimer.current);
+    setScanFeedback({ message, type });
+    feedbackTimer.current = setTimeout(() => setScanFeedback(null), 2800);
+  };
+  const onScan = (code: string) => {
+    const clean = code.trim().toLowerCase();
+    if (!clean) return;
+    const product = sellable.find((p) => (p.barcode && p.barcode.trim().toLowerCase() === clean) || (p.sku && p.sku.trim().toLowerCase() === clean) || p.id.toLowerCase() === clean);
+    if (!product) {
+      navigator.vibrate?.([0, 80, 40, 80]);
+      return feedback(`No product found for "${code.trim()}"`, "error");
+    }
+    const available = branchStock(product, b.branch.id) + (heldBySale.get(product.id) ?? 0);
+    const existing = lines.find((l) => l.product.id === product.id && l.unit === product.unit);
+    const next = existing ? parseAmount(existing.quantity) + 1 : 1;
+    if (!product.is_service && (existing ? next > available : available <= 0)) {
+      navigator.vibrate?.([0, 80, 40, 80]);
+      return feedback(existing ? `Max stock reached: only ${count(available)} ${product.unit} available` : `Out of stock: ${product.name}`, "error");
+    }
+    add(product);
+    feedback(existing ? `${product.name} (Qty: ${next})` : `Added: ${product.name}`);
+  };
+
   /** Same check as the phone: never sell more than the branch has. */
   function stockProblem(): string | null {
     const need = new Map<string, number>();
@@ -191,6 +224,9 @@ export default function NewSalePage() {
     }
     return null;
   }
+
+  // An account only counts for money that went into one.
+  const accountUsed = Boolean(accountId) && (method === "transfer" || method === "pos" || method === "mixed");
 
   async function save() {
     setError(null);
@@ -216,6 +252,8 @@ export default function NewSalePage() {
             paymentMethod: method,
             cashAmount: method === "mixed" ? parseAmount(cash) : undefined,
             transferAmount: method === "mixed" ? parseAmount(transfer) : undefined,
+            paymentAccountId: accountUsed ? accountId : undefined,
+            bankName: accountUsed ? bankName : undefined,
             notes: notes.trim() || undefined,
             subtotal,
             discountAmount,
@@ -250,6 +288,8 @@ export default function NewSalePage() {
         paymentMethod: method,
         cashAmount: method === "mixed" ? parseAmount(cash) : undefined,
         transferAmount: method === "mixed" ? parseAmount(transfer) : undefined,
+        paymentAccountId: accountUsed ? accountId : undefined,
+        bankName: accountUsed ? bankName : undefined,
         notes: notes.trim() || undefined,
         subtotal,
         discountAmount,
@@ -270,6 +310,8 @@ export default function NewSalePage() {
       setCustomerPhone("");
       setDueDate("");
       setNotes("");
+      setAccountId("");
+      setBankName("");
       void b.reloadProducts();
     } catch (err) {
       setError(dbMessage(err as { message?: string }, "The sale couldn't be saved. Nothing was recorded; try again."));
@@ -351,15 +393,25 @@ export default function NewSalePage() {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search products by name, SKU or barcode"
               aria-label="Search products"
-              className={`${inputClass} pl-11`}
+              className={`${inputClass} pl-11 pr-14`}
               autoFocus
             />
+            <button type="button" onClick={() => setScanning(true)} aria-label="Scan barcode" className="absolute right-2 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center rounded-[11px] hover:bg-ra-wash">
+              <Icon name="scan" size={19} />
+            </button>
           </div>
           {b.productsError && <LoadError message="Couldn't refresh products." onRetry={b.reloadProducts} />}
           <ul className="rounded-[18px] bg-ra-card border border-ra-line overflow-hidden">
             {b.productsLoading && <li className="px-4 py-6 text-[14px] text-ra-stone">Loading products…</li>}
             {!b.productsLoading && results.length === 0 && (
-              <li className="px-4 py-6 text-[14px] text-ra-stone">{query ? "No product matches that." : "No products yet. Add stock first."}</li>
+              <li className="px-4 py-6 text-[14px] text-ra-stone">
+                {query ? "No product matches that." : "No products yet. Add stock first."}
+                {query.trim() && (
+                  <Link href={`/app/market-list?add=1&item=${encodeURIComponent(query.trim())}`} className="mt-3 flex items-center gap-1.5 font-medium text-ra-brand-text">
+                    <Icon name="shopping-bag" size={16} /> Add &ldquo;{query.trim()}&rdquo; to market list
+                  </Link>
+                )}
+              </li>
             )}
             {results.map((p) => {
               const stock = branchStock(p, b.branch.id);
@@ -482,6 +534,17 @@ export default function NewSalePage() {
                 <MoneyInput id="paid" value={paid} onChange={setPaid} placeholder={String(total)} />
               </Field>
             )}
+            {(method === "transfer" || method === "pos" || method === "mixed") && (
+              <AccountPicker
+                method={method}
+                accounts={accounts}
+                value={accountId}
+                onChange={(id, name) => {
+                  setAccountId(id);
+                  setBankName(name);
+                }}
+              />
+            )}
             {paidSince > 0 && (
               <Notice tone="info">
                 {naira(paidSince)}{" "}has been paid on this sale&apos;s debt since it was made. That still counts towards it.
@@ -513,7 +576,7 @@ export default function NewSalePage() {
 
             {error && <Notice tone="danger">{error}</Notice>}
             <Button size="lg" full loading={busy} disabled={lines.length === 0} onClick={save}>
-              {editId ? "Save changes" : "Save sale"} · {naira(total)}
+              {editId ? "Save changes" : "Complete sale"} · {naira(total)}
             </Button>
           </div>
         </section>
@@ -532,6 +595,17 @@ export default function NewSalePage() {
         </a>
       )}
         </>
+      )}
+      {scanning && (
+        <BarcodeScanner
+          title="Scan to add to the sale"
+          subtitle="Each barcode adds one; scan again for more"
+          keepOpenOnScan
+          doneButtonLabel="Done scanning"
+          scanFeedback={scanFeedback}
+          onClose={() => setScanning(false)}
+          onScan={onScan}
+        />
       )}
     </>
   );

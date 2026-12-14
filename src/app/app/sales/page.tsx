@@ -1,64 +1,140 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
 import { PageHeader } from "@/components/app/Page";
 import { ReceiptSheet } from "@/components/app/Receipt";
 import { receiptBusiness } from "@/components/app/SaleActions";
 import Sheet from "@/components/app/Sheet";
-import { ActivityRow, EmptyRow, ListCard, LoadError, SavedCopyNote } from "@/components/app/records";
+import { ActivityRow, LoadError, SavedCopyNote } from "@/components/app/records";
+import { Pill, PillRow } from "@/components/app/DateRangeFilter";
+import { RecordsEmpty, SearchBox } from "@/components/app/summary";
+import { outboxCounts } from "@/components/app/SyncStatus";
 import Icon from "@/components/ra/Icon";
-import { Button, ButtonLink, Notice } from "@/components/ra/ui";
+import { Button, ButtonLink, Notice, Spinner, inputClass } from "@/components/ra/ui";
 import { dbMessage } from "@/lib/client/db";
 import { naira } from "@/lib/format";
-import { fetchActivities } from "@/lib/data/queries";
+import { fetchActivities, localDateString } from "@/lib/data/queries";
+import { syncOutbox, useOutbox } from "@/lib/data/outbox";
 import { loadMergedReceipt, type ReceiptView } from "@/lib/data/receipts";
 import { buildSaleDelete, submitBatch } from "@/lib/data/save";
 import { useLoader } from "@/lib/data/useLoader";
 import { overlayActivities, type ShownActivity } from "@/lib/data/overlay";
 
-const RANGES = [
-  { key: "today", label: "Today", days: 0 },
-  { key: "yesterday", label: "Yesterday", days: 1 },
-  { key: "week", label: "Last 7 days", days: 6 },
-] as const;
-type RangeKey = (typeof RANGES)[number]["key"];
+const PAGE_SIZE = 50;
+type DateFilter = "all" | "today" | "week" | "month" | "custom";
 
-function rangeDates(key: RangeKey) {
-  const from = new Date();
-  from.setHours(0, 0, 0, 0);
-  const to = new Date();
-  to.setHours(23, 59, 59, 999);
-  if (key === "yesterday") {
-    from.setDate(from.getDate() - 1);
-    to.setDate(to.getDate() - 1);
-  } else if (key === "week") from.setDate(from.getDate() - 6);
-  return { from, to };
+/** The phone's Sales filters: all history, today, this week (from Monday), this month, or one day. */
+function rangeDates(filter: DateFilter, day: string): { from?: Date; to?: Date } {
+  const now = new Date();
+  const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  if (filter === "today") return { from: start(now), to: end };
+  if (filter === "week") return { from: new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7)), to: end };
+  if (filter === "month") return { from: new Date(now.getFullYear(), now.getMonth(), 1), to: end };
+  if (filter === "custom") {
+    const [y, m, d] = day.split("-").map(Number);
+    return { from: new Date(y, m - 1, d), to: new Date(y, m - 1, d, 23, 59, 59, 999) };
+  }
+  return {};
 }
+
+const dayKey = (iso: string) => {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const dayLabel = (key: string) => {
+  const [y, m, d] = key.split("-").map(Number);
+  const date = new Date(y, m - 1, d);
+  const long = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(date);
+  const t = new Date();
+  const yd = new Date();
+  yd.setDate(t.getDate() - 1);
+  if (date.toDateString() === t.toDateString()) return `Today · ${long}`;
+  if (date.toDateString() === yd.toDateString()) return `Yesterday · ${long}`;
+  return `${new Intl.DateTimeFormat("en-GB", { weekday: "long" }).format(date)}, ${long}`;
+};
 
 /** Sales that can be chosen: synced sales (debt payments and unsent records can't). */
 const choosable = (a: ShownActivity) => a.kind === "sale" && !a.pending;
 
 export default function SalesPage() {
   const b = useBusiness();
-  const [range, setRange] = useState<RangeKey>("today");
-  const list = useLoader(`activity:${b.branch.id}:${range}:${b.includeCosts}`, () => {
-    const { from, to } = rangeDates(range);
-    return fetchActivities(b.business.id, b.branch.id, { from, to, limit: 200, includeCosts: b.includeCosts });
+  const [filter, setFilter] = useState<DateFilter>("all");
+  const [day, setDay] = useState(() => localDateString());
+  const [picking, setPicking] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [pages, setPages] = useState(1);
+  const pagesRef = useRef(pages);
+  useEffect(() => {
+    pagesRef.current = pages;
   });
+  const rangeKey = filter === "custom" ? `day-${day}` : filter;
+  const list = useLoader(`activity:${b.branch.id}:${rangeKey}:${b.includeCosts}`, () => {
+    const { from, to } = rangeDates(filter, day);
+    return fetchActivities(b.business.id, b.branch.id, { from, to, limit: PAGE_SIZE * pagesRef.current, includeCosts: b.includeCosts });
+  });
+  const [loadingMore, setLoadingMore] = useState(false);
+  const hasMore = (list.data?.length ?? 0) >= PAGE_SIZE * pages;
+  const loadMore = async () => {
+    pagesRef.current = pages + 1;
+    setPages(pages + 1);
+    setLoadingMore(true);
+    await list.reload();
+    setLoadingMore(false);
+  };
   const shown = useMemo(() => {
     if (!list.data) return undefined;
-    const { from, to } = rangeDates(range);
+    const { from, to } = rangeDates(filter, day);
     return overlayActivities(list.data, b.pending, from, to);
-  }, [list.data, b.pending, range]);
+  }, [list.data, b.pending, filter, day]);
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q || !shown) return shown;
+    return shown.filter(
+      (a) =>
+        a.customer_name?.toLowerCase().includes(q) ||
+        a.reference?.toLowerCase().includes(q) ||
+        a.sold_by_name?.toLowerCase().includes(q) ||
+        a.notes?.toLowerCase().includes(q) ||
+        a.items?.some((i) => i.product_name?.toLowerCase().includes(q)),
+    );
+  }, [shown, search]);
+  const groups = useMemo(() => {
+    const map = new Map<string, ShownActivity[]>();
+    for (const a of filtered ?? []) map.set(dayKey(a.created_at), [...(map.get(dayKey(a.created_at)) ?? []), a]);
+    return [...map.entries()]
+      .sort((x, y) => y[0].localeCompare(x[0]))
+      .map(([key, items]) => ({
+        key,
+        label: dayLabel(key),
+        // Money actually collected that day (as Home counts it).
+        total: items.reduce((s, a) => s + (Number(a.amount_paid) || 0), 0),
+        items: items.sort((x, y) => new Date(y.created_at).getTime() - new Date(x.created_at).getTime()),
+      }));
+  }, [filtered]);
   const totals = useMemo(() => {
-    const rows = shown ?? [];
+    const rows = filtered ?? [];
     return {
       received: rows.reduce((s, a) => s + Number(a.amount_paid ?? 0), 0),
       owed: rows.filter((a) => a.kind === "sale").reduce((s, a) => s + Number(a.amount_owed ?? 0), 0),
       sales: rows.filter((a) => a.kind === "sale").length,
     };
-  }, [shown]);
+  }, [filtered]);
+  const outbox = useOutbox();
+  const { waiting, failed } = outboxCounts(outbox.items);
+
+  // Opened from Home: open that record.
+  const [openId, setOpenId] = useState<string | null>(null);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setOpenId(new URLSearchParams(window.location.search).get("open"));
+  }, []);
+  useEffect(() => {
+    if (!openId || !shown) return;
+    const [kind, id] = openId.split(":");
+    document.getElementById(`activity-${kind}-${id}`)?.scrollIntoView({ block: "center" });
+  }, [openId, shown]);
 
   // Choosing sales to combine into one receipt or delete together (the phone's selection).
   const [selecting, setSelecting] = useState(false);
@@ -146,7 +222,7 @@ export default function SalesPage() {
     <>
       <PageHeader
         title="Sales"
-        subtitle={`${b.branch.name}`}
+        subtitle={filtered ? `${filtered.length}${hasMore ? "+" : ""} ${filtered.length === 1 ? "record" : "records"} · ${b.branch.name}` : b.branch.name}
         actions={
           <>
             <Button variant="secondary" icon={selecting ? "x" : "check-circle"} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>
@@ -158,29 +234,56 @@ export default function SalesPage() {
           </>
         }
       />
-      <div role="tablist" aria-label="Period" className="inline-flex p-1 rounded-[14px] bg-ra-paper-deep mb-5">
-        {RANGES.map((r) => (
-          <button
-            key={r.key}
-            type="button"
-            role="tab"
-            aria-selected={range === r.key}
-            onClick={() => {
-              setRange(r.key);
-              setPicked(new Set());
-            }}
-            className={`px-4 h-9 rounded-[11px] text-[14px] font-medium ${range === r.key ? "bg-ra-card text-ra-ink shadow-[0_1px_2px_rgba(0,18,25,0.08)]" : "text-ra-graphite"}`}
-          >
-            {r.label}
-          </button>
-        ))}
+      {waiting + failed > 0 && (
+        <button
+          type="button"
+          onClick={() => void syncOutbox(b.userId)}
+          className={`w-full mb-3 flex items-center gap-2 px-3.5 py-2.5 rounded-[12px] text-left ${failed > 0 ? "bg-ra-red-tint text-ra-red-text" : "bg-ra-amber-tint text-ra-amber-text"}`}
+        >
+          <Icon name={outbox.syncing ? "refresh-cw" : "upload-cloud"} size={14} />
+          <span className="flex-1 text-[13px] font-medium">
+            {outbox.syncing ? "Syncing sales to cloud..." : `${waiting + failed} record${waiting + failed === 1 ? "" : "s"} not synced yet`}
+          </span>
+          <span className="text-[13px] font-semibold">{failed > 0 ? "Retry" : "Sync Now"}</span>
+        </button>
+      )}
+      <div className="flex flex-col gap-2.5 mb-5">
+        <SearchBox value={search} onChange={setSearch} placeholder="Search receipt #, customer, item, staff..." className="sm:max-w-[520px]" />
+        <PillRow label="Period">
+          {(
+            [
+              { id: "all", label: "All History" },
+              { id: "today", label: "Today" },
+              { id: "week", label: "This Week" },
+              { id: "month", label: "This Month" },
+            ] as const
+          ).map((c) => (
+            <Pill
+              key={c.id}
+              label={c.label}
+              active={filter === c.id}
+              onClick={() => {
+                setFilter(c.id);
+                setPages(1);
+                pagesRef.current = 1;
+                setPicked(new Set());
+              }}
+            />
+          ))}
+          <Pill
+            label={filter === "custom" ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(`${day}T00:00`)) : "Pick Date"}
+            icon="calendar"
+            active={filter === "custom"}
+            onClick={() => setPicking(day)}
+          />
+        </PillRow>
       </div>
       {list.error && <LoadError message="Couldn't load sales." onRetry={list.reload} />}
       <SavedCopyNote at={list.savedAt} />
       <div className="grid grid-cols-3 gap-2.5 mb-5">
-        <Figure label="Received" value={shown ? naira(totals.received) : null} />
-        <Figure label="Sales" value={shown ? String(totals.sales) : null} />
-        <Figure label="Owed" value={shown ? naira(totals.owed) : null} red={totals.owed > 0} />
+        <Figure label="Received" value={filtered ? naira(totals.received) : null} />
+        <Figure label="Sales" value={filtered ? String(totals.sales) : null} />
+        <Figure label="Owed" value={filtered ? naira(totals.owed) : null} red={totals.owed > 0} />
       </div>
       {selecting && (
         <p className="text-[14px] text-ra-graphite mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -192,16 +295,93 @@ export default function SalesPage() {
           )}
         </p>
       )}
-      <ListCard title="Sales and debt payments" empty={shown && shown.length === 0 ? <EmptyRow text="Nothing recorded in this period." /> : undefined}>
-        {(shown ?? []).map((a) => (
-          <ActivityRow
-            key={`${a.kind}-${a.id}`}
-            a={a}
-            showDay={range === "week"}
-            select={selecting ? { selected: picked.has(a.id), disabled: !choosable(a), onToggle: () => toggle(a.id) } : undefined}
-          />
-        ))}
-      </ListCard>
+      {!filtered ? (
+        !list.error && <div className="rounded-[18px] bg-ra-card border border-ra-line h-[240px] animate-pulse" />
+      ) : groups.length === 0 ? (
+        <RecordsEmpty
+          icon="shopping-cart"
+          title={filter !== "all" || search ? "No matching sales found" : "No sales yet"}
+          text={filter !== "all" || search ? 'Try clearing your search or selecting "All History" to view every sale.' : "Record your first sale, import from Excel, or record a debt collection."}
+          action={
+            filter !== "all" || search ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setFilter("all");
+                  setSearch("");
+                }}
+              >
+                Show All History
+              </Button>
+            ) : (
+              <ButtonLink href="/app/sales/new" size="sm" variant="secondary">
+                Record Sale
+              </ButtonLink>
+            )
+          }
+        />
+      ) : (
+        <>
+          {groups.map((g) => (
+            <section key={g.key} className="mb-3.5">
+              <div className="sticky top-0 z-10 bg-ra-paper/95 backdrop-blur flex items-center justify-between gap-3 px-1 py-2">
+                <span className="flex items-center gap-1.5 text-[13px] font-semibold text-ra-graphite">
+                  <Icon name="calendar" size={12} className="text-ra-stone" />
+                  {g.label}
+                </span>
+                <span className="rounded-full bg-ra-green-tint text-ra-green-text px-2.5 py-0.5 text-[12.5px] font-semibold ra-num">+{naira(g.total)}</span>
+              </div>
+              <ul className="rounded-[18px] bg-ra-card border border-ra-line overflow-hidden">
+                {g.items.map((a) => (
+                  <ActivityRow
+                    key={`${a.kind}-${a.id}`}
+                    a={a}
+                    defaultOpen={openId === `${a.kind}:${a.id}`}
+                    select={selecting ? { selected: picked.has(a.id), disabled: !choosable(a), onToggle: () => toggle(a.id) } : undefined}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))}
+          <div className="flex flex-col items-center gap-2.5 pt-2 pb-4 text-[12.5px] text-ra-stone">
+            {loadingMore ? (
+              <span className="flex items-center gap-2">
+                <Spinner size={15} /> Loading {PAGE_SIZE} more…
+              </span>
+            ) : hasMore ? (
+              <>
+                <span>Showing the latest {shown?.length ?? 0} records</span>
+                <Button size="sm" variant="secondary" icon="chevron-down" onClick={loadMore}>
+                  Load {PAGE_SIZE} more
+                </Button>
+              </>
+            ) : (
+              <span>Showing all {shown?.length ?? 0} matching records</span>
+            )}
+          </div>
+        </>
+      )}
+
+      {picking !== null && (
+        <Sheet title="Filter sales by date" onClose={() => setPicking(null)}>
+          <input type="date" value={picking} max={localDateString()} onChange={(e) => e.target.value && setPicking(e.target.value)} className={`${inputClass} ra-num mb-5`} aria-label="Date" />
+          <Button
+            full
+            onClick={() => {
+              const today = localDateString();
+              setDay(picking > today ? today : picking);
+              setFilter("custom");
+              setPages(1);
+              pagesRef.current = 1;
+              setPicked(new Set());
+              setPicking(null);
+            }}
+          >
+            Show this date
+          </Button>
+        </Sheet>
+      )}
 
       {selecting && (
         <div className="sticky bottom-[max(16px,env(safe-area-inset-bottom))] mt-4 z-20">

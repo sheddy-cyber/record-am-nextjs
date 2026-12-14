@@ -128,7 +128,8 @@ export function overlayDashboard(d: Dashboard, items: OutboxItem[], includeCosts
       count += 1;
       if (includeCosts && profit !== null && m.activity.kind === "sale") profit += Number(m.profit ?? 0);
     }
-    if (m.expense && isToday(m.expense.created_at)) expenses += Number(m.expense.amount ?? 0);
+    // A changed expense is already in the server's total; only new ones add to it.
+    if (m.expense && m.replaces?.kind !== "expense" && isToday(m.expense.created_at)) expenses += Number(m.expense.amount ?? 0);
     if (m.newDebt) owed += Number(m.newDebt.balance ?? 0);
     if (m.payment) owed -= Number(m.payment.amount ?? 0);
   }
@@ -161,6 +162,10 @@ export function overlayDebts(debts: CustomerDebt[], items: OutboxItem[]): ShownD
         d.pending = true;
       }
     }
+    if (m?.debtGone) {
+      const at = list.findIndex((x) => x.id === m.debtGone!.debtId);
+      if (at >= 0) list.splice(at, 1);
+    }
     if (m?.debtRestore) {
       const d = list.find((x) => x.id === m.debtRestore!.debtId);
       if (d) {
@@ -183,14 +188,18 @@ export function overlayDebts(debts: CustomerDebt[], items: OutboxItem[]): ShownD
   return list.filter((d) => d.status !== "settled");
 }
 
-/** Expenses in a date range (yyyy-mm-dd) with unsynced ones added. */
-export function overlayExpenses(expenses: Expense[], items: OutboxItem[], fromDate: string, toDate: string): ShownExpense[] {
+/** Expenses in a date range (yyyy-mm-dd, both optional) with unsynced additions, changes and removals applied. */
+export function overlayExpenses(expenses: Expense[], items: OutboxItem[], fromDate?: string, toDate?: string): ShownExpense[] {
+  const hidden = new Set(items.map((i) => i.meta?.replaces).filter((r) => r?.kind === "expense").map((r) => r!.id));
+  const inRange = (e: Expense) => (!fromDate || e.expense_date >= fromDate) && (!toDate || e.expense_date <= toDate);
   const pending: ShownExpense[] = items
     .map((i) => i.meta?.expense)
-    .filter((e): e is Expense => Boolean(e) && e!.expense_date >= fromDate && e!.expense_date <= toDate)
+    .filter((e): e is Expense => Boolean(e) && inRange(e!))
     .map((e) => ({ ...e, pending: true }));
-  if (pending.length === 0) return expenses;
-  return [...pending, ...expenses].sort((a, b) => b.expense_date.localeCompare(a.expense_date) || b.created_at.localeCompare(a.created_at));
+  if (pending.length === 0 && hidden.size === 0) return expenses;
+  return [...pending, ...expenses.filter((e) => !hidden.has(e.id))].sort(
+    (a, b) => b.expense_date.localeCompare(a.expense_date) || b.created_at.localeCompare(a.created_at),
+  );
 }
 
 /** Customers or suppliers with unsynced additions, changes and removals applied. */

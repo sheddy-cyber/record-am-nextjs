@@ -4,16 +4,21 @@ import Link from "next/link";
 import Icon, { type IconName } from "@/components/ra/Icon";
 import SignOutButton from "@/components/auth/SignOutButton";
 import { PageHeader } from "@/components/app/Page";
-import { initials, useAppSession } from "@/components/app/AppSession";
-import ThemeSwitch from "@/components/app/ThemeSwitch";
+import { useAppSession } from "@/components/app/AppSession";
 import { InstallButton } from "@/components/app/Install";
 import { outboxCounts } from "@/components/app/SyncStatus";
 import { useOutbox } from "@/lib/data/outbox";
 import { useBusiness } from "@/components/app/Business";
-import { Badge } from "@/components/ra/ui";
+import { Button, buttonClass } from "@/components/ra/ui";
+import BusinessAvatar from "@/components/app/BusinessAvatar";
+import Sheet from "@/components/app/Sheet";
+import { useState } from "react";
+import { useThemePref } from "@/lib/client/theme";
+import { fetchOpenDebts } from "@/lib/data/queries";
+import { useLoader } from "@/lib/data/useLoader";
 import { ROLE_LABEL } from "@/lib/shared/constants";
 
-type Item = { href: string; icon: IconName; label: string; subtitle: string; external?: boolean; tone?: "danger" | "warning" };
+type Item = { href?: string; onClick?: () => void; icon: IconName; label: string; subtitle: string; external?: boolean; tone?: "danger" | "warning" };
 type Section = { title: string; icon: IconName; items: Item[] };
 
 /**
@@ -25,57 +30,73 @@ export default function MorePage() {
   const { session } = useAppSession();
   const b = useBusiness();
   const { waiting, failed } = outboxCounts(useOutbox().items);
+  const themePref = useThemePref();
+  const debts = useLoader(`debts:${b.branch.id}`, () => fetchOpenDebts(b.business.id, b.branch.id));
+  const unpaid = (debts.data ?? []).length;
+  const [importOpen, setImportOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  // The phone's permissions (lib/permissions.ts).
   const owner = b.role === "owner";
   const manager = owner || b.role === "manager";
+  const canViewPurchases = b.includeCosts;
+  const openCount = b.branches.length || 1;
 
   const sections: Section[] = [
     {
-      title: "Money",
-      icon: "cash",
+      title: "Reports & Insights",
+      icon: "bar-chart-2",
       items: [
-        { href: "/app/balance", icon: "sliders", label: "Daily balance", subtitle: b.includeCosts ? "Cash reconciliation, profit and day close" : "End of day register and sales reconciliation" },
-        { href: "/app/debts", icon: "credit-card", label: "Customer debts", subtitle: "Track customer balances and repayments" },
-        { href: "/app/expenses", icon: "minus-circle", label: "Expenses", subtitle: "Rent, transport, salaries and more" },
+        ...(owner ? [{ href: "/app/analytics", icon: "bar-chart-2" as IconName, label: "Analytics", subtitle: "Trends, profit and best sellers" }] : []),
+        { href: "/app/balance", icon: "sliders", label: "Daily Balance", subtitle: b.includeCosts ? "Cash reconciliation, profit, and day close" : "End of day register and sales reconciliation" },
+        { onClick: () => setImportOpen(true), icon: "file-text", label: "Import from Excel", subtitle: "Bring in past sales or a stock list" },
       ],
     },
     {
-      title: "Stock",
-      icon: "box",
+      title: "Operations",
+      icon: "grid",
       items: [
-        { href: "/app/stock", icon: "box", label: "Stock", subtitle: "Products, prices and what's left" },
-        { href: "/app/stock/history", icon: "clock", label: "Stock history", subtitle: "Every movement: sales, restocks, changes and damage" },
-        ...(manager ? [{ href: "/app/stock/damage", icon: "alert-triangle" as IconName, label: "Damaged goods", subtitle: "Broken, spoilt or expired stock" }] : []),
-        ...(b.includeCosts ? [{ href: "/app/purchases", icon: "truck" as IconName, label: "Goods bought", subtitle: "What you bought into stock and what it cost" }] : []),
-        ...(manager ? [{ href: "/app/import", icon: "upload-cloud" as IconName, label: "Import from Excel", subtitle: "Bring in a stock list or past sales" }] : []),
+        {
+          href: "/app/debts",
+          icon: "credit-card",
+          label: "Customer Debts",
+          subtitle: unpaid > 0 ? `${unpaid} unpaid ${unpaid === 1 ? "debt" : "debts"}` : "Track customer balances, settlements & reminders",
+        },
+        { href: "/app/expenses", icon: "minus-circle", label: "Expenses", subtitle: "Rent, transport, salaries and more" },
+        { href: "/app/market-list", icon: "shopping-cart", label: "Market List", subtitle: "What customers asked you to stock" },
+        ...(manager ? [{ href: "/app/stock/damage", icon: "alert-octagon" as IconName, label: "Damaged Goods", subtitle: "Broken, spoilt or expired stock" }] : []),
+        { href: "/app/stock/history", icon: "list", label: "Stock History", subtitle: "Every stock movement, in order" },
       ],
     },
-    ...(owner
-      ? [
-          {
-            title: "Insights",
-            icon: "bar-chart" as IconName,
-            items: [{ href: "/app/analytics", icon: "bar-chart" as IconName, label: "Analytics", subtitle: "Trends, profit and best sellers" }],
-          },
-        ]
-      : []),
     {
       title: "People",
       icon: "users",
       items: [
         { href: "/app/customers", icon: "users", label: "Customers", subtitle: "Contacts, purchases and balances" },
-        ...(b.includeCosts ? [{ href: "/app/suppliers", icon: "truck" as IconName, label: "Suppliers", subtitle: "Who you buy from and what you owe" }] : []),
-        ...(manager ? [{ href: "/app/team", icon: "users" as IconName, label: "Team", subtitle: "Roles, staff IDs and branches" }] : []),
+        ...(canViewPurchases ? [{ href: "/app/suppliers", icon: "package" as IconName, label: "Suppliers & Purchases", subtitle: "Who you buy from and what you owe" }] : []),
       ],
     },
     {
-      title: "Business",
-      icon: "home",
+      title: "Account",
+      icon: "user",
       items: [
+        { href: "/app/profile", icon: "user", label: "My Profile", subtitle: session.fullName || "Edit your details" },
+        {
+          href: "/app/appearance",
+          icon: "contrast",
+          label: "Appearance",
+          subtitle: themePref === "system" ? "Matches your device" : themePref === "dark" ? "Dark" : "Light",
+        },
         ...(owner
-          ? [{ href: "/app/branches", icon: "home" as IconName, label: "Branches", subtitle: `${b.branches.length} ${b.branches.length === 1 ? "branch" : "branches"} · working in ${b.branch.name}` }]
+          ? [{ href: "/app/branches", icon: "map-pin" as IconName, label: "Branches", subtitle: `${openCount} ${openCount === 1 ? "branch" : "branches"} · Working in ${b.branch.name || "Main branch"}` }]
           : []),
-        ...(manager ? [{ href: "/app/settings", icon: "sliders" as IconName, label: "Business settings", subtitle: "Logo and business information" }] : []),
-        { href: "/app/profile", icon: "users", label: "My profile", subtitle: "Your details and password" },
+        ...(manager
+          ? [
+              { href: "/app/team", icon: "users" as IconName, label: "Team", subtitle: "Roles, staff IDs and branches" },
+              { href: "/app/settings", icon: "settings" as IconName, label: "Business Settings", subtitle: b.business.name || "Manage your setup" },
+            ]
+          : []),
+        { href: "/app/about", icon: "info", label: "About Record Am", subtitle: "Version and credits" },
+        { onClick: () => setSigningOut(true), icon: "log-out", label: "Sign out", subtitle: "", tone: "danger" },
       ],
     },
     {
@@ -94,45 +115,40 @@ export default function MorePage() {
     },
   ];
 
+  const card = (
+    <>
+      <BusinessAvatar name={b.business.name || "Business"} logoUrl={b.business.logo_url} size={52} />
+      <div className="min-w-0 flex-1">
+        <p className="text-[17px] font-semibold tracking-[-0.3px] truncate">{b.business.name}</p>
+        <p className="text-[13px] text-ra-stone mt-[3px] truncate">
+          {session.fullName ? `${session.fullName} · ` : ""}
+          {ROLE_LABEL[b.role] ?? b.role}
+          {b.staffId ? ` · ${b.staffId}` : ""}
+          {b.branch.name ? ` · ${b.branch.name}` : ""}
+        </p>
+      </div>
+    </>
+  );
+
   return (
     <>
       <PageHeader title="More" />
 
-      {/* Account: who's signed in, where, and the app's own controls. */}
-      <section className="rounded-[22px] bg-ra-paper-deep p-5 sm:p-6 mb-6 flex flex-col lg:flex-row lg:items-center gap-5">
-        <div className="flex items-center gap-4 min-w-0 flex-1">
-          <span className="w-14 h-14 rounded-full bg-ra-brand-tint text-ra-brand-text text-[18px] font-semibold inline-flex items-center justify-center shrink-0">
-            {initials(session)}
-          </span>
-          <div className="min-w-0">
-            <p className="text-[19px] font-semibold tracking-[-0.3px] truncate">{session.fullName || "Your account"}</p>
-            <p className="text-[13.5px] text-ra-stone truncate">{session.email}</p>
-            <p className="mt-1.5 flex items-center gap-2 flex-wrap text-[13.5px] text-ra-graphite">
-              <Badge tone="brand">{ROLE_LABEL[b.role] ?? b.role}</Badge>
-              <span className="truncate">
-                {b.business.name} · {b.branch.name}
-              </span>
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 lg:w-auto">
-          <div className="sm:w-[280px]">
-            <p className="text-[12px] font-medium text-ra-stone mb-1.5 ml-0.5">Appearance</p>
-            <ThemeSwitch />
-          </div>
-          <div className="flex gap-2 sm:self-end">
-            <div className="w-[150px] empty:hidden">
-              <InstallButton compact />
-            </div>
-            <SignOutButton
-              showIcon
-              className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-[11px] border border-ra-line bg-ra-card text-[13.5px] font-medium text-ra-red-text hover:bg-ra-wash disabled:opacity-50"
-            />
-          </div>
+      {/* The business, who's signed in and where; opens Business Settings for owners and managers. */}
+      <section className="rounded-[22px] bg-ra-card border border-ra-line p-3.5 sm:p-4 mb-6 flex flex-col sm:flex-row sm:items-center gap-4">
+        {manager ? (
+          <Link href="/app/settings" className="flex items-center gap-3.5 min-w-0 flex-1 rounded-[14px] -m-1 p-1 hover:bg-ra-wash">
+            {card}
+          </Link>
+        ) : (
+          <div className="flex items-center gap-3.5 min-w-0 flex-1">{card}</div>
+        )}
+        <div className="w-full sm:w-[160px] empty:hidden">
+          <InstallButton compact />
         </div>
       </section>
 
-      {/* Destinations, grouped, flowing into columns on wide screens. */}
+      {/* Destinations, grouped as on the phone, flowing into columns on wide screens. */}
       <div className="columns-1 md:columns-2 gap-5">
         {sections
           .filter((s) => s.items.length > 0)
@@ -144,7 +160,7 @@ export default function MorePage() {
               </h2>
               <ul className="px-1.5 pb-1.5">
                 {s.items.map((item) => (
-                  <li key={item.href}>
+                  <li key={item.label}>
                     <Tile item={item} />
                   </li>
                 ))}
@@ -153,6 +169,43 @@ export default function MorePage() {
           ))}
       </div>
       <p className="text-center text-[12px] text-ra-pebble mt-2">Record Am web · PYTHRON Labs</p>
+
+      {importOpen && (
+        <Sheet title="Import from Excel" onClose={() => setImportOpen(false)}>
+          <p className="text-[14px] text-ra-graphite -mt-3 mb-4">Choose what the file contains. CSV files work too.</p>
+          <ul className="rounded-[18px] border border-ra-line overflow-hidden">
+            {[
+              { href: "/app/import?type=sales", icon: "receipt" as IconName, title: "Sales", subtitle: "Past sales, with dates, items and amounts paid" },
+              { href: "/app/import?type=stock", icon: "box" as IconName, title: "Stock", subtitle: "Products with prices and quantities" },
+            ].map((o) => (
+              <li key={o.title} className="border-b border-ra-line-soft last:border-0">
+                <Link href={o.href} className="flex items-center gap-3 px-3.5 py-3 hover:bg-ra-wash">
+                  <span className="w-9 h-9 rounded-[11px] bg-ra-paper-deep inline-flex items-center justify-center shrink-0">
+                    <Icon name={o.icon} size={18} />
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[15px] font-medium">{o.title}</span>
+                    <span className="block text-[12.5px] text-ra-stone truncate">{o.subtitle}</span>
+                  </span>
+                  <Icon name="chevron-right" size={16} className="text-ra-pebble" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Sheet>
+      )}
+
+      {signingOut && (
+        <Sheet title="Sign out?" onClose={() => setSigningOut(false)}>
+          <p className="text-[15px] text-ra-graphite mb-5">Records you made offline will finish syncing first.</p>
+          <div className="flex gap-2.5">
+            <Button variant="secondary" full onClick={() => setSigningOut(false)}>
+              Cancel
+            </Button>
+            <SignOutButton className={`${buttonClass("danger", "md", true)}`} />
+          </div>
+        </Sheet>
+      )}
     </>
   );
 }
@@ -168,19 +221,25 @@ function Tile({ item }: { item: Item }) {
         <Icon name={item.icon} size={20} />
       </span>
       <span className="flex-1 min-w-0">
-        <span className="block text-[15px] font-medium">{item.label}</span>
-        <span className="block text-[13px] text-ra-stone truncate">{item.subtitle}</span>
+        <span className={`block text-[15px] font-medium ${item.tone === "danger" && item.label === "Sign out" ? "text-ra-red-text" : ""}`}>{item.label}</span>
+        {item.subtitle ? <span className="block text-[13px] text-ra-stone truncate">{item.subtitle}</span> : null}
       </span>
       <Icon name="chevron-right" size={18} className="text-ra-pebble lg:opacity-0 lg:group-hover:opacity-100 transition-opacity" />
     </>
   );
   const cls = "group flex items-center gap-3 px-2.5 py-2.5 rounded-[14px] hover:bg-ra-wash transition-colors";
+  if (item.onClick)
+    return (
+      <button type="button" onClick={item.onClick} className={`${cls} w-full text-left`}>
+        {inner}
+      </button>
+    );
   return item.external ? (
     <a href={item.href} className={cls}>
       {inner}
     </a>
   ) : (
-    <Link href={item.href} className={cls}>
+    <Link href={item.href ?? "/app/more"} className={cls}>
       {inner}
     </Link>
   );

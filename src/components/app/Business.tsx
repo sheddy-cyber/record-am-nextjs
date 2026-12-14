@@ -13,10 +13,12 @@ import {
   rememberBranch,
   type BusinessContext,
 } from "@/lib/data/context";
-import { fetchActivities, fetchCustomers, fetchExpenses, fetchOpenDebts, fetchProducts, fetchSuppliers, localDateString } from "@/lib/data/queries";
+import { fetchActivities, fetchCustomers, fetchExpenses, fetchOpenDebts, fetchProducts, fetchSuppliers } from "@/lib/data/queries";
 import { announceDataChanged, setLoaderAccount, useLoader, warmLoader } from "@/lib/data/useLoader";
 import { db } from "@/lib/client/db";
 import { startAutoSync, useOutbox, type OutboxItem } from "@/lib/data/outbox";
+import { fetchPaymentAccounts } from "@/lib/data/paymentAccounts";
+import { fetchRequests } from "@/lib/data/requests";
 import { overlayProducts, pendingIn } from "@/lib/data/overlay";
 import type { Category, Product } from "@/lib/shared/types";
 import { useAppSession } from "./AppSession";
@@ -91,17 +93,14 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!bizId || !branchId || !navigator.onLine) return;
     const timer = setTimeout(() => {
-      const today = localDateString();
-      const from = new Date();
-      from.setHours(0, 0, 0, 0);
-      const to = new Date();
-      to.setHours(23, 59, 59, 999);
       void warmLoader(`customers:${bizId}`, () => fetchCustomers(bizId));
       void warmLoader(`debts:${branchId}`, () => fetchOpenDebts(bizId, branchId));
-      void warmLoader(`expenses:${branchId}:today`, () => fetchExpenses(bizId, branchId, today, today));
-      void warmLoader(`activity:${branchId}:today:${includeCosts}`, () =>
-        fetchActivities(bizId, branchId, { from, to, limit: 200, includeCosts }),
-      );
+      const ownOnly = ctx?.role === "owner" || ctx?.role === "manager" ? undefined : session.userId;
+      void warmLoader(`expenses:${branchId}:${ownOnly ?? "all"}`, () => fetchExpenses(bizId, branchId, undefined, undefined, ownOnly));
+      void warmLoader(`requests:${branchId}`, () => fetchRequests(bizId, branchId));
+      void warmLoader(`payment-accounts:${bizId}`, () => fetchPaymentAccounts(bizId));
+      // The Sales tab opens on all history, the latest 50 records.
+      void warmLoader(`activity:${branchId}:all:${includeCosts}`, () => fetchActivities(bizId, branchId, { limit: 50, includeCosts }));
       if (canManageStock(ctx?.role)) {
         void warmLoader(`suppliers:${bizId}`, () => fetchSuppliers(bizId));
         void warmLoader(`categories:${bizId}`, async () => {
@@ -112,7 +111,7 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
       }
     }, 5000);
     return () => clearTimeout(timer);
-  }, [bizId, branchId, includeCosts, ctx?.role]);
+  }, [bizId, branchId, includeCosts, ctx?.role, session.userId]);
   const outbox = useOutbox();
   const pending = useMemo(() => (ctx ? pendingIn(outbox.items, ctx.business.id, ctx.branch.id) : []), [outbox.items, ctx]);
   const shownProducts = useMemo(

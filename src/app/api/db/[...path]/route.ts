@@ -17,7 +17,8 @@ export const dynamic = "force-dynamic";
 const FORWARD_REQUEST_HEADERS = ["accept", "content-type", "prefer", "range", "range-unit", "accept-profile", "content-profile"];
 const FORWARD_RESPONSE_HEADERS = ["content-type", "content-range", "preference-applied"];
 // Functions the web app may call directly; everything else goes through tables.
-const ALLOWED_RPC = new Set(["web_apply_batch"]);
+// delete_my_account: My Profile's "Delete Account", as the phone calls it.
+const ALLOWED_RPC = new Set(["web_apply_batch", "delete_my_account"]);
 
 const noAccess = (status: string) => apiError(403, `access_${status}`, "Your account doesn't have access to the web app.");
 

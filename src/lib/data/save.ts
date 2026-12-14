@@ -8,8 +8,9 @@
 // adding or subtracting on the server, so saves from several devices all count.
 import { calculateWeightedAverageCost } from "@/lib/shared/costing";
 import { findCustomerByName, tidyCustomerName } from "@/lib/shared/customerNames";
-import { createAltUnitNote, formatMixedPaymentNote, getSaleUnitOption } from "@/lib/shared/records";
-import type { CartItem, Customer, CustomerDebt, DailySummary, Expense, PaymentMethod, PaymentStatus, Product, RevenueActivity, Supplier } from "@/lib/shared/types";
+import { createAltUnitNote, formatBankPaymentNote, formatMixedPaymentNote, getSaleUnitOption } from "@/lib/shared/records";
+import type { CartItem, Customer, CustomerDebt, CustomerRequest, DailySummary, Expense, PaymentAccount, PaymentMethod, PaymentStatus, Product, RevenueActivity, Supplier } from "@/lib/shared/types";
+import { getAppSettings } from "@/lib/client/appSettings";
 import { saveRecord } from "./outbox";
 import type { PurchaseRecord } from "./purchases";
 import { localDateString } from "./queries";
@@ -34,19 +35,25 @@ export interface BatchMeta {
   payment?: { debtId: string; amount: number };
   expense?: Expense;
   /** A record on the server this one changes or removes: hidden from lists while waiting. */
-  replaces?: { kind: "sale" | "debt_repayment" | "purchase"; id: string };
+  replaces?: { kind: "sale" | "debt_repayment" | "purchase" | "expense" | "request"; id: string };
   /** Best guess at stock changes the server will make (edits and deletions work them out there). */
   stockDeltas?: { product_id: string; branch_id: string; delta: number }[];
   /** Changes to today's figures, when they can't be read off `activity` (edits and deletions). */
   dash?: { sales: number; count: number; owed: number };
   /** An edit or deletion's effect on the sale's debt. */
   saleDebt?: { saleId: string; remove?: boolean; balance?: number; original?: number };
+  /** A debt forgiven or deleted: off the open debts list while it waits. */
+  debtGone?: { debtId: string };
   /** A deleted payment's amount going back onto its debt. */
   debtRestore?: { debtId: string; amount: number; saleId?: string };
   /** A customer or supplier added, changed or removed (lists show it while it waits). */
   person?: { kind: "customer" | "supplier"; row: Record<string, unknown>; removed?: boolean };
   /** Goods bought, recorded, changed or deleted. */
   purchase?: { row: PurchaseRecord; removed?: boolean };
+  /** A bank account or POS terminal added or removed. */
+  account?: { row: PaymentAccount; removed?: boolean };
+  /** A market list request added, ticked or removed. */
+  request?: { row: CustomerRequest; removed?: boolean };
   /** A day closed (with its saved figures) or reopened. */
   day?: { branchId: string; date: string; summary?: DailySummary; reopened?: boolean };
 }
@@ -99,6 +106,9 @@ export interface SaleInput {
   paymentMethod: PaymentMethod;
   cashAmount?: number;
   transferAmount?: number;
+  /** The bank account or POS terminal paid into (transfer, POS, or a split's transfer). */
+  paymentAccountId?: string;
+  bankName?: string;
   notes?: string;
   subtotal: number;
   discountAmount: number;
@@ -125,10 +135,11 @@ export function buildSale(input: SaleInput): Batch & { saleNumber: string } {
   const steps: Step[] = [];
   if (customer.step) steps.push(customer.step);
 
-  const notes =
+  let notes: string | null =
     input.paymentMethod === "mixed" && input.cashAmount !== undefined && input.transferAmount !== undefined
       ? formatMixedPaymentNote(input.cashAmount, input.transferAmount, input.notes)
       : input.notes || null;
+  if (input.bankName?.trim()) notes = formatBankPaymentNote(input.bankName, input.paymentAccountId, notes ?? undefined) || null;
 
   steps.push({
     op: "insert",
@@ -149,6 +160,8 @@ export function buildSale(input: SaleInput): Batch & { saleNumber: string } {
       payment_method: input.paymentMethod,
       cash_amount: input.cashAmount != null ? round(input.cashAmount) : null,
       transfer_amount: input.transferAmount != null ? round(input.transferAmount) : null,
+      payment_account_id: input.paymentAccountId || null,
+      bank_name: input.bankName?.trim() || null,
       notes,
       sold_by: input.userId,
       created_at: when,
@@ -360,14 +373,18 @@ export function buildRepayment(input: {
   paymentMethod: PaymentMethod;
   cashAmount?: number;
   transferAmount?: number;
+  /** The bank account or POS terminal it was paid into (transfer and POS). */
+  paymentAccountId?: string;
+  bankName?: string;
   notes?: string;
 }): Batch {
   const timestamp = nowIso();
   const amount = round(input.amount);
-  const notes =
+  let notes: string | null =
     input.paymentMethod === "mixed" && input.cashAmount !== undefined && input.transferAmount !== undefined
       ? formatMixedPaymentNote(input.cashAmount, input.transferAmount, input.notes)
       : input.notes || null;
+  if (input.bankName?.trim()) notes = formatBankPaymentNote(input.bankName, input.paymentAccountId, notes ?? undefined) || null;
   return {
     id: newId(),
     kind: "repayment",
@@ -403,6 +420,8 @@ export function buildRepayment(input: {
           payment_method: input.paymentMethod,
           cash_amount: input.cashAmount != null ? round(input.cashAmount) : null,
           transfer_amount: input.transferAmount != null ? round(input.transferAmount) : null,
+          payment_account_id: input.paymentAccountId || null,
+          bank_name: input.bankName?.trim() || null,
           notes,
           recorded_by: input.userId,
           created_at: timestamp,
@@ -433,10 +452,33 @@ export function purchaseSteps(params: {
   suppliers: Supplier[];
   notes: string;
   timestamp: string;
+  /** Staff can't record purchases themselves: the server records one at the saved cost price. */
+  staff?: boolean;
 }): { steps: Step[]; link: { purchase_id: string; reference: string } | null } {
   if (!params.choice.record || params.quantity <= 0) return { steps: [], link: null };
+  // "Keep stock and purchases in step" is off on this device.
+  if (!getAppSettings().inventoryPurchaseSyncEnabled) return { steps: [], link: null };
   const purchaseId = newId();
   const number = purchaseNumber();
+  if (params.staff) {
+    return {
+      steps: [
+        {
+          op: "staff_restock_purchase",
+          args: {
+            p_purchase_id: purchaseId,
+            p_business_id: params.businessId,
+            p_branch_id: params.branchId,
+            p_purchase_number: number,
+            p_items: [{ id: newId(), product_id: params.product.id, quantity: round(params.quantity) }],
+            p_purchase_date: localDateString(),
+            p_notes: params.notes,
+          },
+        },
+      ],
+      link: { purchase_id: purchaseId, reference: number },
+    };
+  }
   const total = round(params.quantity * params.unitCost);
   const paid = params.choice.paidInFull ? total : 0;
   const owed = round(Math.max(0, total - paid));
@@ -537,6 +579,10 @@ export function buildNewProduct(input: {
   openingQuantity: number;
   purchase: PurchaseChoice;
   suppliers: Supplier[];
+  /** A cashier or auditor: the opening stock's purchase is recorded by the server. */
+  staff?: boolean;
+  /** The stock history note for the opening stock (default "Opening stock"). */
+  openingNote?: string;
 }): Batch {
   const timestamp = nowIso();
   const productId = newId();
@@ -575,6 +621,7 @@ export function buildNewProduct(input: {
     suppliers: input.suppliers,
     notes: `Opening stock for ${input.product.name.trim()}`,
     timestamp,
+    staff: input.staff,
   });
   steps.push(...purchase.steps);
   // A stock row for this branch even at zero, as the phone's snapshot does.
@@ -592,7 +639,7 @@ export function buildNewProduct(input: {
         quantity: qty,
         unit_cost: cost || null,
         total_cost: cost ? round(cost * qty) : null,
-        notes: "Opening stock",
+        notes: input.openingNote ?? "Opening stock",
         performed_by: input.userId,
         created_at: timestamp,
         ...(purchase.link ?? {}),
@@ -706,10 +753,13 @@ export function buildSaleEdit(input: SaleEditInput): Batch {
   const customer = customerFor(input.businessId, input.customerName, input.customerPhone, input.customers, timestamp);
   const steps: Step[] = [];
   if (customer.step) steps.push(customer.step);
-  const notes =
+  let notes: string | null =
     input.paymentMethod === "mixed" && input.cashAmount !== undefined && input.transferAmount !== undefined
       ? formatMixedPaymentNote(input.cashAmount, input.transferAmount, input.notes)
       : input.notes || null;
+  // The account paid into: the one chosen now, else the sale's own (as the phone keeps it).
+  const bank = input.bankName?.trim() || input.original.bank_name || "";
+  if (bank) notes = formatBankPaymentNote(bank, input.paymentAccountId ?? input.original.payment_account_id, notes ?? undefined) || null;
   const owed = round(Math.max(0, input.totalAmount - input.amountPaid - input.paidSince));
   steps.push({
     op: "sale_edit",
@@ -726,6 +776,8 @@ export function buildSaleEdit(input: SaleEditInput): Batch {
       payment_method: input.paymentMethod,
       cash_amount: input.cashAmount != null ? round(input.cashAmount) : null,
       transfer_amount: input.transferAmount != null ? round(input.transferAmount) : null,
+      payment_account_id: input.paymentAccountId || null,
+      bank_name: input.bankName?.trim() || null,
       notes,
       debt_notes: input.notes || null,
     },
@@ -1148,13 +1200,61 @@ export function buildProductUpdate(input: {
   currentStock: number;
   /** The counted quantity, when it changed. */
   countTo?: number;
+  /** Restock: how many came in, added to what's there (the phone's Restock screen). */
+  restockQuantity?: number;
   purchase?: PurchaseChoice;
   suppliers?: Supplier[];
+  /** A cashier or auditor: purchases are recorded by the server. */
+  staff?: boolean;
+  /** The stock history note for a restock (default "Restocked from inventory."). */
+  restockNote?: string;
 }): Batch {
   const timestamp = nowIso();
   const name = input.patch.name.trim().replace(/\s+/g, " ");
   const steps: Step[] = [{ op: "product_update", row: { id: input.product.id, business_id: input.businessId, ...input.patch, name } }];
   const stockDeltas: BatchMeta["stockDeltas"] = [];
+
+  if (input.restockQuantity !== undefined && input.restockQuantity > 0 && !input.patch.is_service) {
+    const qty = round(input.restockQuantity);
+    const unitCost = Number(input.patch.cost_price ?? input.product.cost_price ?? 0);
+    const purchase = input.purchase
+      ? purchaseSteps({
+          businessId: input.businessId,
+          branchId: input.branchId,
+          userId: input.userId,
+          product: input.product,
+          quantity: qty,
+          unitCost,
+          choice: input.purchase,
+          suppliers: input.suppliers ?? [],
+          notes: `Restock of ${name}`,
+          timestamp,
+          staff: input.staff,
+        })
+      : { steps: [], link: null };
+    const note = input.restockNote ?? "Restocked from inventory.";
+    steps.push(...purchase.steps, { op: "stock", product_id: input.product.id, branch_id: input.branchId, delta: qty });
+    steps.push({
+      op: "insert",
+      table: "stock_movements",
+      row: {
+        id: newId(),
+        business_id: input.businessId,
+        branch_id: input.branchId,
+        product_id: input.product.id,
+        type: "stock_in",
+        quantity: qty,
+        unit_cost: unitCost > 0 ? unitCost : null,
+        total_cost: unitCost > 0 ? round(unitCost * qty) : null,
+        notes: purchase.link ? `${note} Purchase ${purchase.link.reference}.` : note,
+        performed_by: input.userId,
+        created_at: timestamp,
+        ...(purchase.link ?? {}),
+      },
+    });
+    stockDeltas.push({ product_id: input.product.id, branch_id: input.branchId, delta: qty });
+    return { id: newId(), kind: "product_update", steps, summary: `${qty} added to ${name}`, createdAt: timestamp, meta: { stockDeltas } };
+  }
 
   // Turning a stocked product into a service clears its stock (owners and managers).
   const target = input.patch.is_service ? (input.currentStock > 0 ? 0 : undefined) : input.countTo;
@@ -1174,6 +1274,7 @@ export function buildProductUpdate(input: {
             suppliers: input.suppliers ?? [],
             notes: `Stock increase for ${name}`,
             timestamp,
+            staff: input.staff,
           })
         : { steps: [], link: null };
     steps.push(...purchase.steps);
@@ -1284,12 +1385,84 @@ export function buildProductRemove(product: Pick<Product, "id" | "name" | "busin
 
 const adminBatch = (kind: string, steps: Step[], summary: string): Batch => ({ id: newId(), kind, steps, summary, createdAt: nowIso() });
 
-/** Removes a debt entered on its own, with no payments yet (voice Undo). */
-export const buildDebtDelete = (debtId: string, name: string) => adminBatch("debt_delete", [{ op: "debt_delete", id: debtId }], `${name}'s debt removed`);
+/**
+ * Removes a debt entered on its own (voice Undo, and the phone's "Delete" for a
+ * debt recorded by mistake). With `withPayments` its payments go too, as on the
+ * phone; without, the server refuses a debt that has payments.
+ */
+export function buildDebtDelete(debtId: string, name: string, opts: { withPayments?: boolean; balance?: number } = {}): Batch {
+  const batch = adminBatch("debt_delete", [{ op: "debt_delete", id: debtId, with_payments: Boolean(opts.withPayments) }], `${name}'s debt removed`);
+  batch.meta = { debtGone: { debtId }, dash: { sales: 0, count: 0, owed: -Number(opts.balance ?? 0) } };
+  return batch;
+}
 
-/** Removes an expense (voice Undo). */
-export const buildExpenseDelete = (expenseId: string, description: string) =>
-  adminBatch("expense_delete", [{ op: "expense_delete", id: expenseId }], `Expense "${description}" removed`);
+/**
+ * Forgives what's left of a debt (the phone's "Forgive debt"): the debt is
+ * kept, settled, with the amount written off tagged on it and on its sale.
+ * Earlier payments stay on record.
+ */
+export function buildDebtForgive(debt: CustomerDebt): Batch {
+  const balance = round(Number(debt.balance || 0));
+  const batch = adminBatch("debt_forgive", [{ op: "debt_forgive", id: debt.id, amount: balance, at: nowIso() }], `${debt.customer_name}'s debt forgiven`);
+  batch.meta = { debtGone: { debtId: debt.id }, dash: { sales: 0, count: 0, owed: -balance } };
+  return batch;
+}
+
+/** The sale a debt came from was cancelled: the sale goes, its debt and payments with it, and its items go back into stock. */
+export function buildDebtSaleDelete(debt: CustomerDebt): Batch {
+  const saleId = debt.sale_id!;
+  const today = sameDay(debt.created_at);
+  return {
+    id: newId(),
+    kind: "sale_delete",
+    steps: [{ op: "sale_delete", sale_id: saleId }],
+    summary: `Deletion of ${debt.customer_name}'s sale saved`,
+    createdAt: nowIso(),
+    meta: {
+      replaces: { kind: "sale", id: saleId },
+      debtGone: { debtId: debt.id },
+      dash: { sales: today ? -Number(debt.amount_paid ?? 0) : 0, count: today ? -1 : 0, owed: -Number(debt.balance ?? 0) },
+      saleDebt: { saleId, remove: true },
+    },
+  };
+}
+
+/** Removes an expense (the phone's Delete expense, and voice Undo). */
+export function buildExpenseDelete(expenseId: string, description: string): Batch {
+  const batch = adminBatch("expense_delete", [{ op: "expense_delete", id: expenseId }], `Expense "${description}" removed`);
+  batch.meta = { replaces: { kind: "expense", id: expenseId } };
+  return batch;
+}
+
+/** Changes an expense's details (the phone's Edit expense). */
+export function buildExpenseUpdate(expense: Expense, input: { category: string; description: string; amount: number; paymentMethod: PaymentMethod; expenseDate: string }): Batch {
+  const updated: Expense = {
+    ...expense,
+    category: input.category,
+    description: input.description,
+    amount: round(input.amount),
+    payment_method: input.paymentMethod,
+    expense_date: input.expenseDate,
+    updated_at: nowIso(),
+  };
+  const batch = adminBatch(
+    "expense_update",
+    [
+      {
+        op: "expense_update",
+        id: expense.id,
+        category: updated.category,
+        description: updated.description,
+        amount: updated.amount,
+        payment_method: updated.payment_method,
+        expense_date: updated.expense_date,
+      },
+    ],
+    "Expense updated",
+  );
+  batch.meta = { expense: updated, replaces: { kind: "expense", id: expense.id } };
+  return batch;
+}
 
 /** A team member's details, role and branch (the phone's team member screen). */
 export function buildMemberSave(input: {

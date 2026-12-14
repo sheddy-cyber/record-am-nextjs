@@ -99,6 +99,8 @@ type SaleRow = {
   payment_method: RevenueActivity["payment_method"];
   cash_amount?: number;
   transfer_amount?: number;
+  bank_name?: string;
+  payment_account_id?: string;
   notes?: string;
   sold_by?: string;
   created_at: string;
@@ -200,6 +202,8 @@ export async function fetchActivities(
         payment_method: sale.payment_method,
         cash_amount: sale.cash_amount,
         transfer_amount: sale.transfer_amount,
+        bank_name: sale.bank_name,
+        payment_account_id: sale.payment_account_id,
         subtotal: Number(sale.subtotal ?? 0),
         discount_amount: Number(sale.discount_amount ?? 0),
         notes: sale.notes,
@@ -348,16 +352,13 @@ export async function fetchSuppliers(businessId: string): Promise<Supplier[]> {
   return ((data ?? []) as (Supplier & { merged_into_id?: string | null })[]).filter((s) => !s.merged_into_id);
 }
 
-export async function fetchExpenses(businessId: string, branchId: string, fromDate: string, toDate: string): Promise<Expense[]> {
-  const { data, error } = await db()
-    .from("expenses")
-    .select("*")
-    .eq("business_id", businessId)
-    .eq("branch_id", branchId)
-    .gte("expense_date", fromDate)
-    .lte("expense_date", toDate)
-    .order("expense_date", { ascending: false })
-    .order("created_at", { ascending: false });
+/** Expenses in a branch, newest first. Without dates: all of them. Staff see only their own, as on the phone. */
+export async function fetchExpenses(businessId: string, branchId: string, fromDate?: string, toDate?: string, onlyBy?: string): Promise<Expense[]> {
+  let q = db().from("expenses").select("*").eq("business_id", businessId).eq("branch_id", branchId);
+  if (fromDate) q = q.gte("expense_date", fromDate);
+  if (toDate) q = q.lte("expense_date", toDate);
+  if (onlyBy) q = q.eq("recorded_by", onlyBy);
+  const { data, error } = await q.order("expense_date", { ascending: false }).order("created_at", { ascending: false });
   if (error) throw error;
   return (data ?? []) as Expense[];
 }

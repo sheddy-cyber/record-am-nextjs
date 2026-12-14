@@ -1,11 +1,19 @@
 "use client";
 
-import Link from "next/link";
 import { useRef, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
 import { PageHeader } from "@/components/app/Page";
+import { useAppSession } from "@/components/app/AppSession";
+import { PaymentAccountsSection } from "@/components/app/PaymentAccounts";
+import { outboxCounts } from "@/components/app/SyncStatus";
+import { showToast } from "@/components/app/Toast";
+import { getTimeParts, isValidTimeInput, saveAppSettings, useAppSettings } from "@/lib/client/appSettings";
+import { addNotification } from "@/lib/client/notifications";
+import { outboxItems, syncOutbox, useOutbox } from "@/lib/data/outbox";
+import { setSpeaking, speakingOn } from "@/lib/voice/store";
+import { CURRENCY_SYMBOL } from "@/lib/shared/constants";
 import Icon from "@/components/ra/Icon";
-import { Button, Field, Notice, TextInput, inputClass } from "@/components/ra/ui";
+import { Button, ButtonLink, Field, Notice, TextInput, inputClass } from "@/components/ra/ui";
 import { dbMessage } from "@/lib/client/db";
 import { parseAmount } from "@/lib/format";
 import { buildBusinessUpdate, submitBatch } from "@/lib/data/save";
@@ -28,23 +36,12 @@ export default function SettingsPage() {
       <div className="max-w-[640px] flex flex-col gap-5">
         <LogoCard />
         <InfoCard />
-        {b.role === "owner" && (
-          <Link href="/app/branches" className="rounded-[18px] bg-ra-card border border-ra-line p-4 flex items-center gap-3 hover:bg-ra-wash">
-            <span className="w-10 h-10 rounded-[12px] bg-ra-paper-deep inline-flex items-center justify-center">
-              <Icon name="home" size={20} />
-            </span>
-            <span className="flex-1">
-              <span className="block text-[15.5px] font-medium">Branches and locations</span>
-              <span className="block text-[13px] text-ra-stone">
-                {b.branches.length} {b.branches.length === 1 ? "branch" : "branches"} · working in {b.branch.name}
-              </span>
-            </span>
-            <Icon name="chevron-right" size={18} className="text-ra-pebble" />
-          </Link>
-        )}
-        <p className="text-[13px] text-ra-stone">
-          Daily reminders, automatic day close and the voice assistant are set on each phone, in the app&apos;s Business Settings.
-        </p>
+        <BranchesCard />
+        <PaymentAccountsSection />
+        <DailyCloseCard />
+        <InventoryCard />
+        <VoiceCard />
+        <SyncCard />
       </div>
     </>
   );
@@ -103,7 +100,8 @@ function LogoCard() {
           </span>
         )}
         <div className="flex-1">
-          <p className="text-[13.5px] text-ra-stone mb-2">Shown on receipts and statements. PNG, JPG or WebP, up to 5 MB.</p>
+          <p className="text-[14px] font-semibold">{logo ? "Custom Logo Active" : "No Logo Uploaded"}</p>
+          <p className="text-[12.5px] text-ra-stone mt-0.5 mb-2.5">Displayed on your dashboard, business profile, and printed customer receipts. PNG, JPG or WebP, up to 5 MB.</p>
           <div className="flex gap-2">
             <Button size="sm" variant="secondary" icon="upload-cloud" loading={busy === "up"} onClick={() => input.current?.click()}>
               {logo ? "Change logo" : "Upload logo"}
@@ -198,5 +196,218 @@ function InfoCard() {
         Save business info
       </Button>
     </form>
+  );
+}
+
+function Toggle({ label, description, value, onChange }: { label: string; description: string; value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex items-start gap-3 py-3 cursor-pointer">
+      <span className="flex-1">
+        <span className="block text-[15px] font-medium">{label}</span>
+        <span className="block text-[12.5px] leading-[17px] text-ra-stone mt-0.5">{description}</span>
+      </span>
+      <input type="checkbox" role="switch" checked={value} onChange={(e) => onChange(e.target.checked)} className="sr-only peer" />
+      <span
+        aria-hidden="true"
+        className="mt-0.5 relative w-[46px] h-[28px] shrink-0 rounded-full bg-ra-line-strong transition-colors peer-checked:bg-ra-brand peer-focus-visible:ring-2 peer-focus-visible:ring-ra-brand after:absolute after:top-[3px] after:left-[3px] after:w-[22px] after:h-[22px] after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-[18px]"
+      />
+    </label>
+  );
+}
+
+function SettingsCard({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-[18px] bg-ra-card border border-ra-line p-4 sm:p-5">
+      <h2 className="text-[16px] font-semibold mb-1">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function BranchesCard() {
+  const b = useBusiness();
+  const rows = [
+    { label: "Active Branch", value: b.branch.name || "-" },
+    { label: "Branch Address", value: b.branch.address || "Not set" },
+    { label: "Currency", value: `${b.business.currency ?? "NGN"} (${b.business.currency_symbol ?? CURRENCY_SYMBOL})` },
+  ];
+  return (
+    <SettingsCard title="Branches & Locations">
+      <dl className="mt-2">
+        {rows.map((r) => (
+          <div key={r.label} className="flex items-center justify-between gap-4 py-2.5 border-b border-ra-line last:border-0">
+            <dt className="text-[13px] text-ra-graphite">{r.label}</dt>
+            <dd className="text-[13px] font-medium text-right truncate">{r.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {b.role === "owner" ? (
+        <ButtonLink href="/app/branches" size="sm" className="mt-3">
+          Manage All Branches &amp; Locations
+        </ButtonLink>
+      ) : (
+        <p className="text-[12.5px] text-ra-stone mt-2.5">Your assigned location is managed by your business owner.</p>
+      )}
+    </SettingsCard>
+  );
+}
+
+function DailyCloseCard() {
+  const b = useBusiness();
+  const saved = useAppSettings();
+  const [summaryOn, setSummaryOn] = useState(saved.dailySummaryEnabled);
+  const [summaryTime, setSummaryTime] = useState(saved.dailySummaryTime);
+  const [autoOn, setAutoOn] = useState(saved.autoCloseEnabled);
+  const [autoTime, setAutoTime] = useState(saved.autoCloseTime);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = () => {
+    setError(null);
+    if (summaryOn && !isValidTimeInput(summaryTime)) return setError("Enter the reminder time as HH:MM in 24-hour format.");
+    if (autoOn && !isValidTimeInput(autoTime)) return setError("Enter the auto-close time as HH:MM in 24-hour format.");
+    const reminder = getTimeParts(summaryTime, "20:00");
+    const auto = getTimeParts(autoTime, "21:00");
+    saveAppSettings({ dailySummaryEnabled: summaryOn, dailySummaryTime: reminder.normalized, autoCloseEnabled: autoOn, autoCloseTime: auto.normalized });
+    setSummaryTime(reminder.normalized);
+    setAutoTime(auto.normalized);
+    showToast("Daily close settings saved", autoOn ? `Reminder ${reminder.normalized} - auto-close ${auto.normalized}` : `Reminder ${reminder.normalized}`);
+  };
+
+  const test = () => {
+    addNotification(b.userId, {
+      title: "Daily Summary Ready",
+      body: "Time to close your books. Tap to review today's balance.",
+      type: "daily_summary",
+      href: "/app/balance?close=1",
+      data: { type: "daily_summary" },
+    });
+    showToast("Test reminder sent", "Check your in-app notifications.");
+  };
+
+  return (
+    <SettingsCard title="Daily Close Automation">
+      <Toggle label="Daily Summary Reminder" description="Get notified every evening to close your books." value={summaryOn} onChange={setSummaryOn} />
+      {summaryOn && (
+        <>
+          <Field id="dst" label="Reminder Time" hint="Use 24-hour time, for example 20:00." className="mb-2">
+            <input id="dst" type="time" value={summaryTime} onChange={(e) => setSummaryTime(e.target.value)} className={`${inputClass} ra-num`} />
+          </Field>
+          <button type="button" onClick={test} className="mb-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-ra-brand-tint text-[12px] font-medium text-ra-brand-text hover:opacity-80">
+            <Icon name="bell" size={13} />
+            Send Test Reminder
+          </button>
+        </>
+      )}
+      <Toggle
+        label="Auto Close And Balance"
+        description="Automatically close the day using expected cash if you forget. You can reopen it later to adjust."
+        value={autoOn}
+        onChange={setAutoOn}
+      />
+      {autoOn && (
+        <Field id="act" label="Auto Close Time" hint="Runs while the app is open, and catches up the next time the app is opened." className="mb-3">
+          <input id="act" type="time" value={autoTime} onChange={(e) => setAutoTime(e.target.value)} className={`${inputClass} ra-num`} />
+        </Field>
+      )}
+      {error && <Notice tone="danger" className="mb-3">{error}</Notice>}
+      <Button variant="accent" full onClick={save} className="mt-2">
+        Save Daily Close Settings
+      </Button>
+      <p className="text-[12px] text-ra-stone mt-2">These settings are kept on this device, as on each phone.</p>
+    </SettingsCard>
+  );
+}
+
+function InventoryCard() {
+  const saved = useAppSettings();
+  const [on, setOn] = useState(saved.inventoryPurchaseSyncEnabled);
+  return (
+    <SettingsCard title="Inventory & Purchase Settings">
+      <Toggle
+        label="Keep stock and purchases in step"
+        description="Adding stock also records it as a purchase, and recording, editing or deleting a purchase changes stock to match. Turn this off to keep them separate."
+        value={on}
+        onChange={setOn}
+      />
+      <Button
+        variant="accent"
+        full
+        className="mt-2"
+        onClick={() => {
+          saveAppSettings({ inventoryPurchaseSyncEnabled: on });
+          showToast("Inventory settings saved", on ? "Stock and purchases stay in step" : "Stock and purchases are kept separate");
+        }}
+      >
+        Save Inventory Settings
+      </Button>
+    </SettingsCard>
+  );
+}
+
+function VoiceCard() {
+  const saved = useAppSettings();
+  const [enabled, setEnabled] = useState(saved.voiceAssistantEnabled);
+  const [speak, setSpeak] = useState(saved.voiceTtsEnabled && speakingOn());
+  return (
+    <SettingsCard title="Voice Control">
+      <Toggle label="Enable Voice Assistant" description="Show voice control button to record sales, stock, debt, and expenses by voice." value={enabled} onChange={setEnabled} />
+      <Toggle label="Spoken Voice Confirmation" description="Hear questions and confirmations spoken out loud." value={speak} onChange={setSpeak} />
+      <Button
+        variant="accent"
+        full
+        className="mt-2"
+        onClick={() => {
+          saveAppSettings({ voiceAssistantEnabled: enabled, voiceTtsEnabled: speak });
+          setSpeaking(speak);
+          showToast("Voice settings saved", "Voice control preferences have been updated.");
+        }}
+      >
+        Save Voice Settings
+      </Button>
+    </SettingsCard>
+  );
+}
+
+function SyncCard() {
+  const b = useBusiness();
+  const { online } = useAppSession();
+  const outbox = useOutbox();
+  const { waiting, failed } = outboxCounts(outbox.items);
+  const pending = waiting + failed;
+  return (
+    <SettingsCard title="Sync Status">
+      <div className="flex items-center gap-3 py-3 border-b border-ra-line">
+        <Icon name={online ? "wifi" : "wifi-off"} size={20} className={online ? "text-ra-green" : "text-ra-red"} />
+        <div>
+          <p className="text-[14px] font-medium">{online ? "Online" : "Offline"}</p>
+          <p className="text-[12px] text-ra-stone">{online ? "Connected to server" : "Using local data"}</p>
+        </div>
+      </div>
+      <div className="flex items-center gap-3 py-3">
+        <Icon name={pending === 0 ? "check-circle" : "upload-cloud"} size={20} className={pending === 0 ? "text-ra-green" : "text-ra-amber"} />
+        <div className="flex-1">
+          <p className="text-[14px] font-medium">{pending === 0 ? "All synced" : `${pending} pending`}</p>
+          <p className="text-[12px] text-ra-stone">{pending === 0 ? "No changes to sync" : failed > 0 ? `${failed} need attention under Sync` : "Changes queued for sync"}</p>
+        </div>
+        {pending > 0 && (
+          <ButtonLink href="/app/sync" size="sm" variant="secondary">
+            Open Sync
+          </ButtonLink>
+        )}
+      </div>
+      {waiting > 0 && online && (
+        <Button
+          full
+          loading={outbox.syncing}
+          onClick={async () => {
+            await syncOutbox(b.userId);
+            const left = outboxCounts(outboxItems()).waiting;
+            showToast("Sync completed", left === 0 ? "All changes synced" : `${left} changes still pending`);
+          }}
+        >
+          Sync Now
+        </Button>
+      )}
+    </SettingsCard>
   );
 }

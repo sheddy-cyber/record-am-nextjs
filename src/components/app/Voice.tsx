@@ -1,9 +1,9 @@
 "use client";
-
 // Voice on the web (the phone's components/voice): say or type what happened
 // → answer a question if one is needed → check and edit the cards → Save.
 
 import Link from "next/link";
+import { useAppSettings } from "@/lib/client/appSettings";
 import { useCallback, useEffect, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
 import Sheet from "@/components/app/Sheet";
@@ -43,10 +43,12 @@ const ERROR_TITLES: Record<string, string> = {
 /** The button that opens voice (Home). */
 export function VoiceButton({ className = "" }: { className?: string }) {
   const [open, setOpen] = useState(false);
+  const enabled = useAppSettings().voiceAssistantEnabled;
   const close = useCallback(() => {
     voice.close();
     setOpen(false);
   }, []);
+  if (!enabled && !open) return null;
   return (
     <>
       <button

@@ -2,135 +2,165 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import BarcodeScanner from "@/components/app/BarcodeScanner";
 import { useBusiness } from "@/components/app/Business";
-import { MoneyInput } from "@/components/app/fields";
-import { useQueryParam } from "@/components/app/People";
-import PurchaseFields from "@/components/app/PurchaseFields";
-import Icon from "@/components/ra/Icon";
-import { Button, ButtonLink, Field, Notice, TextInput, inputClass } from "@/components/ra/ui";
-import { db, dbMessage } from "@/lib/client/db";
-import { count, naira, parseAmount } from "@/lib/format";
+import { BackHeader } from "@/components/app/Page";
+import { ConfirmSheet, CostStrategySelector, MarginLine, ProductFields, PurchaseLinkFields, defaultPurchaseLink, type CostStrategy } from "@/components/app/ProductForm";
+import { RecordsEmpty } from "@/components/app/summary";
+import { showToast } from "@/components/app/Toast";
+import { Button, ButtonLink, Notice } from "@/components/ra/ui";
+import { dbMessage } from "@/lib/client/db";
+import { count, naira } from "@/lib/format";
 import { branchStock, fetchSuppliers } from "@/lib/data/queries";
-import { buildProductUpdate, purchaseProblem, submitBatch, type PurchaseChoice } from "@/lib/data/save";
+import { buildProductUpdate, purchaseProblem, submitBatch } from "@/lib/data/save";
 import { useLoader } from "@/lib/data/useLoader";
-import { PRODUCT_UNITS } from "@/lib/shared/constants";
-import type { Category, Product } from "@/lib/shared/types";
+import type { Product } from "@/lib/shared/types";
 
 const tidy = (s: string) => s.trim().replace(/\s+/g, " ");
+const round = (n: number) => Number(n.toFixed(2));
+const fmt = (n: number) => (Number.isInteger(n) ? `${n}` : n.toFixed(2).replace(/\.00$/, "").replace(/(\.\d*[1-9])0+$/, "$1"));
 
-/** The phone's "Update Stock & Pricing": a product's details, prices and the count in this branch. */
-export default function EditProductPage() {
+/** The phone's Update Stock screen ("Edit product", or "Restock" with ?restock=1). */
+export default function UpdateStockPage() {
   const b = useBusiness();
-  const id = useQueryParam("id");
+  const [id, setId] = useState<string | null | undefined>(undefined);
+  const [restock, setRestock] = useState(false);
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setId(p.get("id"));
+    setRestock(p.get("restock") === "1");
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, []);
   const product = id ? b.products.find((p) => p.id === id) : undefined;
 
-  const header = (
-    <div className="flex items-center gap-3 mb-6">
-      <Link href="/app/stock" aria-label="Back to stock" className="w-10 h-10 -ml-2 inline-flex items-center justify-center rounded-[12px] hover:bg-ra-wash">
-        <Icon name="arrow-left" size={22} />
-      </Link>
-      <div className="min-w-0">
-        <h1 className="text-[28px] lg:text-[32px] font-semibold tracking-[-0.9px]">Edit product</h1>
-        {product && <p className="text-[14px] text-ra-stone truncate">{product.name}</p>}
-      </div>
-    </div>
-  );
-
-  if (id === undefined || (!product && !b.productsReady))
-    return (
-      <>
-        {header}
-        <p className="text-[14px] text-ra-stone">Loading…</p>
-      </>
-    );
+  if (id === undefined || (!product && !b.productsReady)) return <p className="text-[14px] text-ra-stone">Loading product details...</p>;
   if (!product)
     return (
-      <>
-        {header}
-        <div className="max-w-[480px]">
-          <Notice tone="warning">This product couldn&apos;t be found. It may have been deleted.</Notice>
-          <ButtonLink href="/app/stock" variant="secondary" className="mt-4">
-            Back to stock
-          </ButtonLink>
-        </div>
-      </>
+      <div className="max-w-[560px]">
+        <BackHeader href="/app/stock" title={restock ? "Restock Item" : "Update Stock"} />
+        <RecordsEmpty
+          icon="package"
+          title="Product not found"
+          text="This stock item could not be loaded."
+          action={
+            <ButtonLink href="/app/stock" size="sm" variant="secondary">
+              Go Back
+            </ButtonLink>
+          }
+        />
+      </div>
     );
   return (
-    <>
-      {header}
-      <EditForm key={product.id} product={product} />
-    </>
+    <EditForm
+      key={`${product.id}:${restock}`}
+      product={product}
+      restock={restock}
+      onRestock={() => {
+        window.history.replaceState(null, "", `?id=${product.id}&restock=1`);
+        setRestock(true);
+      }}
+    />
   );
 }
 
-function EditForm({ product }: { product: Product }) {
+type Ask = null | "cost" | "missing-cost" | "loss" | "zero";
+
+function EditForm({ product, restock, onRestock }: { product: Product; restock: boolean; onRestock: () => void }) {
   const b = useBusiness();
   const router = useRouter();
-  const manager = b.canManageStock;
+  const manager = b.role === "owner" || b.role === "manager";
   const suppliers = useLoader(manager ? `suppliers:${b.business.id}` : null, () => fetchSuppliers(b.business.id));
-  const categories = useLoader(`categories:${b.business.id}`, async () => {
-    const { data, error } = await db().from("categories").select("*").eq("business_id", b.business.id).order("name");
-    if (error) throw error;
-    return (data ?? []) as Category[];
-  });
   const current = branchStock(product, b.branch.id);
-  const knownUnit = PRODUCT_UNITS.some((u) => u.value === product.unit);
+  const oldCost = Number(product.cost_price ?? 0);
 
   const [name, setName] = useState(product.name);
-  const [unit, setUnit] = useState(knownUnit ? product.unit : "custom");
-  const [customUnit, setCustomUnit] = useState(knownUnit ? "" : product.unit);
-  const [categoryId, setCategoryId] = useState(product.category_id ?? "");
-  const [isService, setIsService] = useState(Boolean(product.is_service));
-  const [cost, setCost] = useState(Number(product.cost_price ?? 0) > 0 ? String(product.cost_price) : "");
-  const [selling, setSelling] = useState(String(product.selling_price ?? ""));
-  const [qty, setQty] = useState(String(Number(current.toFixed(2))));
-  const [reorder, setReorder] = useState(String(product.reorder_level ?? 5));
+  const [unit, setUnit] = useState(product.unit);
+  const [categoryId, setCategoryId] = useState<string | null>(product.category_id ?? null);
+  const [cost, setCost] = useState(oldCost > 0 ? fmt(oldCost) : "");
+  const [manualNewCost, setManualNewCost] = useState<number | null>(null);
+  const [strategy, setStrategy] = useState<CostStrategy | null>(null);
+  const [selling, setSelling] = useState(fmt(Number(product.selling_price ?? 0)));
+  const [qty, setQty] = useState(restock ? "" : fmt(current));
+  const [reorder, setReorder] = useState(fmt(Number(product.reorder_level ?? 5)));
   const [barcode, setBarcode] = useState(product.barcode ?? "");
-  const [sku, setSku] = useState(product.sku ?? "");
-  const [purchase, setPurchase] = useState<PurchaseChoice>({ record: true, supplierName: "", paidInFull: true });
+  const [isService, setIsService] = useState(Boolean(product.is_service));
+  const [purchase, setPurchase] = useState(defaultPurchaseLink);
+  const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [lossOk, setLossOk] = useState(false);
+  const [ask, setAsk] = useState<Ask>(null);
 
-  // Stock that changed elsewhere (a sale, a sync) moves the starting count with it.
-  const [seen, setSeen] = useState(current);
-  useEffect(() => {
-    if (current === seen) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSeen(current);
-    setQty((q) => (parseAmount(q) === seen ? String(Number(current.toFixed(2))) : q));
-  }, [current, seen]);
+  const parsedCost = parseFloat(cost) || 0;
+  const parsedSelling = parseFloat(selling) || 0;
+  const parsedQty = parseFloat(qty) || 0;
+  const added = restock ? Math.max(0, round(parsedQty)) : Math.max(0, round(parsedQty - current));
+  const newCost = manualNewCost !== null && manualNewCost > 0 ? manualNewCost : parsedCost > 0 && oldCost > 0 && Math.abs(parsedCost - oldCost) >= 0.01 ? parsedCost : 0;
+  const costChanged = !isService && added > 0 && current > 0 && oldCost > 0 && newCost > 0 && Math.abs(newCost - oldCost) >= 0.01;
+  const cleanUnit = unit.trim() || "unit";
 
-  const counted = parseAmount(qty);
-  const change = isService ? 0 : Number((counted - current).toFixed(2));
-  const costNum = parseAmount(cost);
-  const sellNum = parseAmount(selling);
-  const showLoss = manager && b.includeCosts && costNum > 0 && sellNum > 0 && costNum > sellNum;
-
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    const cleanName = tidy(name);
-    const cleanUnit = tidy(unit === "custom" ? customUnit : unit);
-    if (!cleanName) return setError("Enter a product or service name.");
-    if (!cleanUnit) return setError("Select a unit of measurement or enter a custom unit.");
-    const dupe = b.products.find((p) => p.id !== product.id && tidy(p.name).toLowerCase() === cleanName.toLowerCase());
-    if (dupe) return setError(`${dupe.name} already exists in stock. Use a different name for this item.`);
-    if (manager && (!selling.trim() || !Number.isFinite(sellNum) || sellNum < 0)) return setError("Enter a valid selling price.");
-    if (!isService && (qty.trim() === "" || counted < 0)) return setError("Enter a valid stock quantity.");
-    if (!manager && !product.is_service && isService && current > 0)
-      return setError("Staff members cannot convert items with existing stock into services. Only owners and managers can reduce or clear stock.");
-    if (!manager && change < 0)
-      return setError(`Staff members are only permitted to increase stock quantity. Current on-hand stock is ${count(current)} ${product.unit}. To update stock, enter ${count(current)} or higher.`);
-    if (showLoss && !lossOk) {
-      setLossOk(true);
-      return setError(`Your cost price (${naira(costNum)}) is higher than your selling price (${naira(sellNum)}). Each one sold loses ${naira(costNum - sellNum)}. Save again to keep these prices.`);
+  const changeCost = (v: string) => {
+    setCost(v);
+    const n = parseFloat(v);
+    if (Number.isFinite(n) && n > 0 && oldCost > 0 && Math.abs(n - oldCost) >= 0.01) {
+      setManualNewCost(n);
+      setStrategy(null);
+    } else if (Number.isFinite(n) && Math.abs(n - oldCost) < 0.01) {
+      setManualNewCost(null);
+      setStrategy(null);
     }
-    const linking = manager && change > 0 && purchase.record;
-    const problem = linking ? purchaseProblem(purchase) : null;
-    if (problem) return setError(problem);
+  };
+
+  const hint = useMemo(() => {
+    if (restock) return parsedQty > 0 ? `New total will be ${fmt(round(current + parsedQty))} ${cleanUnit}.` : `Added to the ${fmt(current)} already in stock.`;
+    if (!manager)
+      return parsedQty > 0 && parsedQty < current
+        ? `Staff cannot reduce stock below current quantity (${fmt(current)} ${cleanUnit}).`
+        : `Staff can only increase stock. Current on-hand: ${fmt(current)} ${cleanUnit}.`;
+    return "Set the quantity currently available in this branch.";
+  }, [restock, parsedQty, current, cleanUnit, manager]);
+
+  // Checks in the phone's order; each question, once answered, carries on from where it was.
+  const check = (from: Ask = null) => {
+    setError(null);
+    if (from === null) {
+      if (restock && product.is_service) return setError("Services do not have stock to restock.");
+      if (!tidy(name)) return setError("Enter a product or service name.");
+      if (!selling) return setError("Enter a selling price.");
+      if (!tidy(unit)) return setError("Select a unit of measurement or enter a custom unit.");
+      const dupe = b.products.find((p) => p.id !== product.id && tidy(p.name).toLowerCase() === tidy(name).toLowerCase());
+      if (dupe) return setError(`${dupe.name} already exists in stock. Use a different name for this item.`);
+      if (!Number.isFinite(parsedSelling) || parsedSelling < 0) return setError("Enter a valid selling price.");
+      if (cost.trim() && (!Number.isFinite(parseFloat(cost)) || parseFloat(cost) < 0)) return setError("Enter a valid cost price.");
+      if (!isService && (!Number.isFinite(parsedQty) || parsedQty < 0 || (restock && (!qty.trim() || parsedQty <= 0))))
+        return setError(restock ? "Enter a restock quantity greater than zero." : "Enter a valid stock quantity.");
+      if (reorder.trim() && (!Number.isFinite(parseFloat(reorder)) || parseFloat(reorder) < 0)) return setError("Enter a valid reorder level.");
+      if (!manager && !product.is_service) {
+        if (isService && current > 0) return setError("Staff members cannot convert items with existing stock into services. Only owners and managers can reduce or clear stock.");
+        if (!restock && parsedQty < current)
+          return setError(`Staff members are only permitted to increase stock quantity. Current on-hand stock is ${fmt(current)} ${cleanUnit}. To update stock, please enter ${fmt(current)} or higher.`);
+      }
+      if (costChanged && strategy === null)
+        return setError("The cost price has changed. Choose how to value your stock (average old and new, use the new cost, or keep the old cost) before saving.");
+      const increase = isService ? 0 : restock ? parsedQty : round(parsedQty - current);
+      const problem = increase > 0 && manager ? purchaseProblem(purchase) : null;
+      if (problem) return setError(problem);
+      // Quantity-only restock needs no price questions.
+      const quantityOnly = restock && Math.abs(parsedCost - oldCost) < 0.01 && Math.abs(parsedSelling - Number(product.selling_price ?? 0)) < 0.01;
+      if (quantityOnly) return void save();
+    }
+    if (from === null && manager && !isService && parsedCost === 0) return setAsk("missing-cost");
+    if (from !== "loss" && from !== "zero" && manager && !isService && parsedCost > 0 && parsedCost >= parsedSelling) return setAsk(parsedCost > parsedSelling ? "loss" : "zero");
+    void save();
+  };
+
+  async function save() {
+    setAsk(null);
     setBusy(true);
+    const cleanName = tidy(name);
+    const cleanUnitName = tidy(unit);
+    const next = isService ? 0 : restock ? round(current + parsedQty) : round(parsedQty);
     try {
       await submitBatch(
         buildProductUpdate({
@@ -139,21 +169,27 @@ function EditForm({ product }: { product: Product }) {
           userId: b.userId,
           product,
           currentStock: current,
-          countTo: isService ? undefined : counted,
+          countTo: isService || restock ? undefined : parsedQty,
+          restockQuantity: restock && !isService ? parsedQty : undefined,
           patch: {
             name: cleanName,
-            unit: cleanUnit,
+            unit: cleanUnitName,
             category_id: categoryId || null,
-            reorder_level: Math.max(0, parseAmount(reorder || "5")),
+            reorder_level: reorder.trim() ? parseFloat(reorder) : 5,
             barcode: barcode.trim() || null,
-            sku: sku.trim() || null,
+            sku: product.sku ?? null,
             is_service: isService,
-            ...(manager ? { selling_price: sellNum, ...(b.includeCosts ? { cost_price: costNum } : {}) } : {}),
+            ...(manager ? { selling_price: parsedSelling, ...(b.includeCosts ? { cost_price: parsedCost } : {}) } : {}),
           },
-          purchase: manager ? purchase : undefined,
+          purchase,
           suppliers: suppliers.data ?? [],
+          staff: !manager,
         }),
         { userId: b.userId, businessId: b.business.id, branchId: b.branch.id },
+      );
+      showToast(
+        restock ? "Stock restocked" : "Product updated",
+        isService ? `${cleanName} was saved as a service item.` : `${cleanName} now has ${fmt(next)} ${cleanUnitName} in stock.`,
       );
       void b.reloadProducts();
       router.push("/app/stock");
@@ -163,97 +199,122 @@ function EditForm({ product }: { product: Product }) {
     }
   }
 
+  const low = current <= Number(product.reorder_level || 0);
   return (
-    <form onSubmit={save} className="max-w-[640px] rounded-[22px] bg-ra-card border border-ra-line p-4 sm:p-6 flex flex-col gap-4">
-      <Field id="en" label="Product name" required className="mb-0">
-        <TextInput id="en" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
-      </Field>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Field id="eu" label="Sold by" className="mb-0">
-          <select id="eu" value={unit} onChange={(e) => setUnit(e.target.value)} className={inputClass}>
-            {PRODUCT_UNITS.map((u) => (
-              <option key={u.value} value={u.value}>
-                {u.label}
-              </option>
-            ))}
-            <option value="custom">Other unit…</option>
-          </select>
-        </Field>
-        <Field id="ec" label="Category (optional)" className="mb-0">
-          <select id="ec" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={inputClass}>
-            <option value="">None</option>
-            {(categories.data ?? []).map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </Field>
-      </div>
-      {unit === "custom" && (
-        <Field id="ecu" label="Your unit" className="mb-0">
-          <TextInput id="ecu" value={customUnit} onChange={(e) => setCustomUnit(e.target.value)} maxLength={30} placeholder="e.g. crate, bundle, plate" />
-        </Field>
-      )}
-      <label className="flex items-center gap-2.5 text-[14.5px] cursor-pointer">
-        <input type="checkbox" checked={isService} onChange={(e) => setIsService(e.target.checked)} className="w-4 h-4 accent-[var(--ra-brand)]" />
-        This is a service (no stock to count)
-      </label>
-      {isService && !product.is_service && current > 0 && manager && (
-        <Notice tone="warning">
-          {`The ${count(current)} ${product.unit} in stock here will be cleared, and the change kept in stock history.`}
-        </Notice>
-      )}
-
-      {manager ? (
-        <div className="grid grid-cols-2 gap-3">
-          {b.includeCosts && (
-            <Field id="ecost" label="Cost price" className="mb-0">
-              <MoneyInput id="ecost" value={cost} onChange={(v) => { setCost(v); setLossOk(false); }} />
-            </Field>
+    <div className="max-w-[640px]">
+      <BackHeader href="/app/stock" title={restock ? "Restock" : "Edit product"} subtitle={product.name} />
+      {!product.is_service && (
+        <div className="rounded-[22px] bg-ra-card border border-ra-line p-4 mb-5 flex items-center gap-3">
+          <div className="flex-1">
+            <p className="text-[13.5px] font-medium text-ra-graphite">In stock at {b.branch.name}</p>
+            <p className="text-[36px] leading-[42px] font-semibold tracking-[-0.8px] ra-num">
+              {count(current)}
+              <span className="text-[17px] font-normal text-ra-stone tracking-normal"> {product.unit}</span>
+            </p>
+            <p className={`text-[13px] ${current <= 0 ? "text-ra-red-text" : low ? "text-ra-amber-text" : "text-ra-stone"}`}>
+              {current <= 0 ? "Out of stock" : `${low ? "Running low · " : ""}reorder at ${fmt(Number(product.reorder_level || 0))}`}
+            </p>
+          </div>
+          {!restock && (
+            <Button size="sm" icon="plus" onClick={onRestock}>
+              Restock
+            </Button>
           )}
-          <Field id="esell" label="Selling price" required className="mb-0">
-            <MoneyInput id="esell" value={selling} onChange={(v) => { setSelling(v); setLossOk(false); }} required />
-          </Field>
-        </div>
-      ) : (
-        <div className="rounded-[14px] bg-ra-paper-deep px-4 py-3 text-[14px] text-ra-graphite">
-          Selling price <span className="font-semibold text-ra-ink ra-num">{naira(product.selling_price)}</span>. Only the owner or a manager can change prices.
         </div>
       )}
 
-      {!isService && (
-        <div className="grid grid-cols-2 gap-3">
-          <Field
-            id="eq"
-            label={`In stock at ${b.branch.name}`}
-            hint={change > 0 ? `${count(change)} ${product.unit} more than now` : change < 0 ? `${count(-change)} ${product.unit} fewer than now` : `Now ${count(current)} ${product.unit}`}
-            className="mb-0"
-          >
-            <input id="eq" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value.replace(/[^0-9.]/g, ""))} className={`${inputClass} ra-num`} />
-          </Field>
-          <Field id="er" label="Warn me at" hint="Low-stock alert level" className="mb-0">
-            <input id="er" inputMode="decimal" value={reorder} onChange={(e) => setReorder(e.target.value.replace(/[^0-9.]/g, ""))} className={`${inputClass} ra-num`} />
-          </Field>
-        </div>
-      )}
-      {manager && change > 0 && <PurchaseFields value={purchase} onChange={setPurchase} suppliers={suppliers.data ?? []} />}
-      {manager && change > 0 && b.includeCosts && (
-        <p className="text-[12.5px] text-ra-stone -mt-2">Adding stock at a different cost? Use Restock to average the old and new costs.</p>
-      )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          check();
+        }}
+      >
+        <ProductFields
+          name={name}
+          onName={setName}
+          unit={unit}
+          onUnit={setUnit}
+          categoryId={categoryId}
+          onCategory={setCategoryId}
+          cost={cost}
+          onCost={changeCost}
+          costExtra={
+            costChanged ? (
+              <CostStrategySelector
+                oldCost={oldCost}
+                newCost={newCost}
+                currentStock={current}
+                incomingQty={added}
+                selected={strategy}
+                unit={unit}
+                onSelect={(c, s) => {
+                  setStrategy(s);
+                  setCost(fmt(c));
+                }}
+              />
+            ) : null
+          }
+          selling={selling}
+          onSelling={setSelling}
+          sellingExtra={manager ? <MarginLine cost={parsedCost} selling={parsedSelling} isService={isService} /> : null}
+          reorder={reorder}
+          onReorder={setReorder}
+          qty={qty}
+          onQty={setQty}
+          qtyLabel={restock ? `How many ${cleanUnit === "unit" ? "units" : cleanUnit} came in?` : `Quantity in stock (${cleanUnit})`}
+          qtyHint={hint}
+          qtyFirst={restock}
+          qtyExtra={
+            manager && !isService ? (
+              <Link href={`/app/stock/damage?id=${product.id}`} className="text-[13.5px] text-ra-stone py-1.5">
+                Some broke or expired? <span className="font-medium text-ra-brand-text">Record damage instead</span>
+              </Link>
+            ) : null
+          }
+          isService={isService}
+          onService={(v) => {
+            if (v && !manager && current > 0) return setError("Staff members cannot convert items with existing stock into services. Only owners and managers can change this.");
+            setIsService(v);
+          }}
+          barcode={barcode}
+          onBarcode={setBarcode}
+          onScan={() => setScanning(true)}
+          canSetCost={manager && b.includeCosts}
+        />
+        {!isService && <PurchaseLinkFields value={purchase} onChange={setPurchase} quantity={restock ? parsedQty : round(parsedQty - current)} />}
+        {error && <Notice tone="danger" className="mt-4">{error}</Notice>}
+        <Button type="submit" size="lg" full loading={busy} className="mt-5">
+          {restock ? "Add to stock" : "Save changes"}
+        </Button>
+      </form>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Field id="eb" label="Barcode (optional)" className="mb-0">
-          <TextInput id="eb" value={barcode} onChange={(e) => setBarcode(e.target.value)} maxLength={80} />
-        </Field>
-        <Field id="esku" label="SKU or code (optional)" className="mb-0">
-          <TextInput id="esku" value={sku} onChange={(e) => setSku(e.target.value)} maxLength={60} />
-        </Field>
-      </div>
-      {error && <Notice tone={lossOk && showLoss ? "warning" : "danger"}>{error}</Notice>}
-      <Button type="submit" size="lg" full loading={busy}>
-        Save changes
-      </Button>
-    </form>
+      {scanning && <BarcodeScanner title="Scan Product Barcode" subtitle="Point at any barcode or QR code on the packaging" onClose={() => setScanning(false)} onScan={(c) => setBarcode(c)} />}
+      {ask === "missing-cost" && (
+        <ConfirmSheet
+          title="Missing Cost Price"
+          body={"Without a cost price, 100% of the selling price will be recorded as profit.\n\nDo you want to add a cost price or continue anyway?"}
+          cancel="Add Cost Price"
+          confirm="Continue Anyway"
+          onCancel={() => setAsk(null)}
+          onConfirm={() => check("cost")}
+        />
+      )}
+      {(ask === "loss" || ask === "zero") && (
+        <ConfirmSheet
+          title={ask === "loss" ? "Potential Loss Warning" : "Zero Margin Warning"}
+          icon="alert-triangle"
+          danger={ask === "loss"}
+          body={
+            ask === "loss"
+              ? `Your cost price (${naira(parsedCost)}) is higher than your selling price (${naira(parsedSelling)}).\n\nSelling at this price will register a loss of ${naira(parsedCost - parsedSelling)} per unit. Do you want to adjust your selling price or continue anyway?`
+              : `Your cost price (${naira(parsedCost)}) is equal to your selling price (${naira(parsedSelling)}).\n\nYou will make zero profit on this item. Save anyway?`
+          }
+          cancel="Adjust Price"
+          confirm="Save Anyway"
+          onCancel={() => setAsk(null)}
+          onConfirm={() => check(ask)}
+        />
+      )}
+    </div>
   );
 }

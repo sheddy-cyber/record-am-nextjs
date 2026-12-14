@@ -51,6 +51,12 @@ export default function DailyBalancePage() {
   const snap = useLoader(`balance:${b.branch.id}:${date}:${b.includeCosts}`, () => fetchDayBalance(b.business.id, b.branch.id, date, b.includeCosts, b.products));
   const [closing, setClosing] = useState(false);
   const [reopening, setReopening] = useState(false);
+  // From the "close your books" reminder: open the close sheet once the day has loaded.
+  const [wantClose, setWantClose] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (new URLSearchParams(window.location.search).get("close") === "1") setWantClose(true);
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -80,6 +86,13 @@ export default function DailyBalancePage() {
   const dayLabel = isToday ? "Today" : date === shift(today, -1) ? "Yesterday" : new Intl.DateTimeFormat("en-NG", { weekday: "long" }).format(parseDay(date));
   const dayFull = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "long", year: "numeric" }).format(parseDay(date));
   const ctx = { userId: b.userId, businessId: b.business.id, branchId: b.branch.id };
+  useEffect(() => {
+    if (!wantClose || !data) return;
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setWantClose(false);
+    if (!isClosed) setClosing(true);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [wantClose, data, isClosed]);
 
   const reopen = async () => {
     setBusy(true);

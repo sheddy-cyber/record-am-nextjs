@@ -2,36 +2,84 @@
 
 import { useState } from "react";
 import Icon from "@/components/ra/Icon";
-import { Badge, type BadgeTone } from "@/components/ra/ui";
 import { count, dayOf, naira, timeOf } from "@/lib/format";
-import { PAYMENT_METHOD_LABEL } from "@/lib/shared/constants";
-import { cleanSaleNotes } from "@/lib/shared/records";
+import { cleanSaleNotes, isDebtForgiven } from "@/lib/shared/records";
+import { readForgivenTag } from "@/lib/shared/noteTags";
+import { receiptMethod } from "@/lib/shared/receiptFigures";
+import { splitFromNote } from "@/lib/data/receipts";
+import Avatar from "./Avatar";
 import type { ShownActivity } from "@/lib/data/overlay";
 import SaleActions from "./SaleActions";
 
-const STATUS: Record<string, { label: string; tone: BadgeTone }> = {
-  paid: { label: "Paid", tone: "success" },
-  partial: { label: "Part paid", tone: "warning" },
-  credit: { label: "On credit", tone: "danger" },
-  forgiven: { label: "Forgiven", tone: "neutral" },
+const num = (v: unknown) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
 };
 
-/** One sale or debt payment, as in the phone app's activity list; opens to show items. */
+/** "Forgiven ₦5,500", or just "Debt forgiven" for older records that didn't keep the amount. */
+const forgivenLabel = (notes?: string | null) => {
+  const amount = readForgivenTag(notes ?? null)?.amount;
+  return amount ? `Forgiven ${naira(amount)}` : "Debt forgiven";
+};
+
+/** What a card shows about a sale or payment (the phone's SaleActivityCard). */
+function describe(a: ShownActivity) {
+  const repayment = a.kind === "debt_repayment";
+  const paid = num(a.amount_paid);
+  const total = num(a.total_amount);
+  const higherPayment = !repayment && paid > total;
+  const display = higherPayment ? paid : total;
+  const forgiven = isDebtForgiven(a.payment_status, a.notes ?? null);
+  const owed = forgiven ? 0 : num(a.amount_owed);
+  // A sale marked 'mixed' with no split recorded was a single payment.
+  const method = receiptMethod(a, Math.max(paid, repayment ? total : 0), splitFromNote(a.notes))?.label ?? "Not paid yet";
+  return { repayment, higherPayment, display, paid, total, owed, forgiven, method };
+}
+
+
+/** Item lines as the card lists them: a payment above the total is spread over the items. */
+function itemLines(a: ShownActivity, d: ReturnType<typeof describe>) {
+  const lines = (a.items ?? []).filter(Boolean);
+  const base = lines.reduce((s, i) => s + num(i.total_price), 0) || d.total || 1;
+  let remaining = d.higherPayment ? d.paid : 0;
+  return lines.map((item, idx) => {
+    const qty = num(item.quantity);
+    let total = num(item.total_price);
+    let each: number | undefined = item.unit_price == null ? undefined : num(item.unit_price);
+    if (d.higherPayment) {
+      if (lines.length === 1) total = d.paid;
+      else if (idx === lines.length - 1) total = remaining;
+      else {
+        total = Number(((num(item.total_price) / base) * d.paid).toFixed(2));
+        remaining = Number((remaining - total).toFixed(2));
+      }
+      each = Number((total / (qty || 1)).toFixed(2));
+    } else if (each === undefined && qty > 0) each = Number((total / qty).toFixed(2));
+    const name = item.product_name && item.product_name !== "Unknown Item" && item.product_name !== "Unknown" ? item.product_name : "Item";
+    return { qty, name, each, total, discount: num(item.discount_amount) };
+  });
+}
+
+/** One sale or debt payment, as on the phone's Sales tab; opens to show items and actions. */
 export function ActivityRow({
   a,
   showDay,
   select,
+  defaultOpen,
 }: {
   a: ShownActivity;
   showDay?: boolean;
   /** Choosing records (Sales): the row ticks instead of opening. */
   select?: { selected: boolean; disabled: boolean; onToggle: () => void };
+  defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const status = a.kind === "debt_repayment" ? { label: "Debt payment", tone: "info" as BadgeTone } : STATUS[a.payment_status] ?? STATUS.paid;
+  const [open, setOpen] = useState(Boolean(defaultOpen));
+  const d = describe(a);
   const note = cleanSaleNotes(a.notes);
+  const lines = itemLines(a, d);
+  const discount = num(a.discount_amount);
   return (
-    <li className="border-b border-ra-line-soft last:border-0">
+    <li className="border-b border-ra-line-soft last:border-0" id={`activity-${a.kind}-${a.id}`}>
       <button
         type="button"
         onClick={() => (select ? !select.disabled && select.onToggle() : setOpen((o) => !o))}
@@ -49,62 +97,87 @@ export function ActivityRow({
             {select.selected && <Icon name="check" size={13} />}
           </span>
         )}
-        <span className={`w-10 h-10 rounded-[12px] inline-flex items-center justify-center shrink-0 ${a.kind === "sale" ? "bg-ra-brand-tint text-ra-brand-text" : "bg-ra-blue-tint text-ra-blue-text"}`}>
-          <Icon name={a.kind === "sale" ? "receipt" : "credit-card"} size={20} />
-        </span>
+        <Avatar name={a.customer_name || "Walk-in"} size={38} />
         <span className="flex-1 min-w-0">
-          <span className="block text-[15px] font-medium truncate">{a.customer_name}</span>
+          <span className="block text-[15px] font-medium truncate">{a.customer_name || "Walk-in customer"}</span>
           <span className="block text-[13px] text-ra-stone truncate">
+            {d.repayment ? "Debt payment" : a.items_summary || "Sale"}
+            {" · "}
             {showDay ? `${dayOf(a.created_at)}, ` : ""}
-            {timeOf(a.created_at)} · {a.kind === "sale" ? a.items_summary || a.reference : a.reference}
+            {timeOf(a.created_at)}
           </span>
         </span>
-        <span className="text-right shrink-0">
-          <span className="block text-[15px] font-semibold ra-num">{naira(a.kind === "sale" ? a.total_amount : a.amount_paid)}</span>
-          <span className="block mt-0.5">
-            {a.pending ? <Badge tone="warning">Not synced</Badge> : <Badge tone={status.tone}>{status.label}</Badge>}
+        <span className="text-right shrink-0 max-w-[50%]">
+          <span className={`block text-[15px] font-semibold ra-num ${d.repayment ? "text-ra-green-text" : ""}`}>
+            {d.repayment ? "+" : ""}
+            {naira(d.display)}
+          </span>
+          <span className={`block mt-0.5 text-[12.5px] truncate ${a.pending ? "text-ra-amber-text" : d.owed > 0 ? "text-ra-red-text" : "text-ra-stone"}`}>
+            {a.pending ? "Not synced" : d.owed > 0 ? `Owes ${naira(d.owed)}` : d.forgiven ? forgivenLabel(a.notes) : d.method}
           </span>
         </span>
       </button>
       {open && !select && (
-        <div className="px-4 pb-4 pl-[68px] text-[14px] text-ra-graphite">
-          {a.items && a.items.length > 0 && (
-            <ul className="mb-2">
-              {a.items.map((item, i) => (
-                <li key={i} className="flex justify-between gap-3 py-0.5">
-                  <span className="truncate">
-                    {count(item.quantity)} × {item.product_name}
-                  </span>
-                  <span className="ra-num">{naira(item.total_price)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-[13px]">
-            {a.discount_amount ? (
-              <>
-                <dt className="text-ra-stone">Discount</dt>
-                <dd className="text-right ra-num">{naira(a.discount_amount)}</dd>
-              </>
-            ) : null}
-            <dt className="text-ra-stone">Paid ({PAYMENT_METHOD_LABEL[a.payment_method] ?? a.payment_method})</dt>
-            <dd className="text-right ra-num">{naira(a.amount_paid)}</dd>
-            {a.amount_owed > 0 ? (
-              <>
-                <dt className="text-ra-stone">{a.kind === "sale" ? "Owed" : "Still owed"}</dt>
-                <dd className="text-right ra-num text-ra-red-text">{naira(a.amount_owed)}</dd>
-              </>
-            ) : null}
+        <div className="px-4 pb-4 pl-[66px] text-[14px] text-ra-graphite">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[13px] mb-2.5">
+            <dt className="text-ra-stone">Payment</dt>
+            <dd className="text-right font-medium text-ra-ink">{d.method}</dd>
             {a.sold_by_name ? (
               <>
-                <dt className="text-ra-stone">{a.kind === "sale" ? "Sold by" : "Recorded by"}</dt>
-                <dd className="text-right">{a.sold_by_name}</dd>
+                <dt className="text-ra-stone">Recorded by</dt>
+                <dd className="text-right font-medium text-ra-ink">{a.sold_by_name}</dd>
               </>
             ) : null}
-            <dt className="text-ra-stone">Reference</dt>
-            <dd className="text-right">{a.reference}</dd>
+            {a.reference ? (
+              <>
+                <dt className="text-ra-stone">Reference</dt>
+                <dd className="text-right font-medium text-ra-ink">{a.reference}</dd>
+              </>
+            ) : null}
+            {note ? (
+              <>
+                <dt className="text-ra-stone">Note</dt>
+                <dd className="text-right font-medium text-ra-ink">{note}</dd>
+              </>
+            ) : null}
           </dl>
-          {note ? <p className="mt-2 text-[13px]">“{note}”</p> : null}
+          {lines.length > 0 ? (
+            <div className="rounded-[12px] bg-ra-paper-deep p-3">
+              <p className="text-[12px] font-semibold uppercase tracking-[0.4px] text-ra-stone mb-1.5">Items</p>
+              <ul>
+                {lines.map((item, idx) => (
+                  <li key={idx} className="flex justify-between gap-3 py-1">
+                    <span className="min-w-0">
+                      <span className="block text-ra-ink">
+                        {count(item.qty)}x {item.name}
+                      </span>
+                      {item.each !== undefined ? <span className="block text-[11.5px] text-ra-stone">{naira(item.each)} each</span> : null}
+                      {item.discount > 0 && !d.higherPayment ? <span className="block text-[11.5px] text-ra-amber-text">Discount: -{naira(item.discount)}</span> : null}
+                    </span>
+                    <span className="ra-num text-ra-ink font-medium">{naira(item.total)}</span>
+                  </li>
+                ))}
+              </ul>
+              {discount > 0 && !d.higherPayment ? (
+                <div className="mt-1.5 pt-1.5 border-t border-ra-line text-[13px]">
+                  <p className="flex justify-between">
+                    <span>Subtotal</span>
+                    <span className="ra-num">{naira(num(a.subtotal) > 0 ? a.subtotal : d.total + discount)}</span>
+                  </p>
+                  <p className="flex justify-between text-ra-amber-text">
+                    <span>Discount</span>
+                    <span className="ra-num">-{naira(discount)}</span>
+                  </p>
+                  <p className="flex justify-between font-semibold text-ra-ink">
+                    <span>Total</span>
+                    <span className="ra-num">{naira(d.display)}</span>
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-[13px] text-ra-stone">No item details available.</p>
+          )}
           <SaleActions a={a} />
         </div>
       )}

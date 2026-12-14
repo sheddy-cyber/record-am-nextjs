@@ -98,8 +98,8 @@ type SaleRow = {
 };
 
 /** A customer's sales as the activity rows the Sales screen shows (so they can be opened, edited and receipted). */
-async function customerSales(customer: Customer, businessId: string, includeCosts: boolean, debts: CustomerDebt[], limit: number) {
-  const { data, error } = await db()
+async function customerSales(customer: Customer, businessId: string, includeCosts: boolean, debts: CustomerDebt[], limit: number, range?: { from?: string; to?: string }) {
+  let query = db()
     .from("sales")
     .select(
       includeCosts
@@ -107,9 +107,11 @@ async function customerSales(customer: Customer, businessId: string, includeCost
         : "*, items:staff_sale_items(product_id, quantity, unit_price, discount_amount, total_price)",
     )
     .eq("business_id", businessId)
-    .eq("customer_id", customer.id)
-    .order("created_at", { ascending: false })
-    .limit(limit);
+    .eq("customer_id", customer.id);
+  // A date range is whole local days (as the phone's filter).
+  if (range?.from) query = query.gte("created_at", new Date(`${range.from}T00:00:00`).toISOString());
+  if (range?.to) query = query.lte("created_at", new Date(`${range.to}T23:59:59.999`).toISOString());
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(limit);
   if (error) throw error;
   const rows = (data ?? []) as unknown as SaleRow[];
   const missing = new Set<string>();
@@ -173,8 +175,13 @@ export async function fetchCustomerDetail(customerId: string, businessId: string
   return { customer, debts, sales: await customerSales(customer, businessId, includeCosts, debts, 30) };
 }
 
-/** The phone's customer statement: every sale and payment in date order, with the balance after each. */
-export async function fetchCustomerStatement(detail: CustomerDetail, businessId: string, includeCosts: boolean): Promise<CustomerStatement> {
+/** A customer's sales between two days (the phone's date filter on a customer). */
+export async function fetchCustomerSalesInRange(detail: CustomerDetail, businessId: string, includeCosts: boolean, from: string, to: string) {
+  return customerSales(detail.customer, businessId, includeCosts, detail.debts, 500, { from, to });
+}
+
+/** The phone's customer statement: every sale and payment in date order, with the balance after each (for a period: opening balance brought forward). */
+export async function fetchCustomerStatement(detail: CustomerDetail, businessId: string, includeCosts: boolean, period?: { from?: string; to?: string }): Promise<CustomerStatement> {
   const sales = await customerSales(detail.customer, businessId, includeCosts, detail.debts, 500);
   const debtSale = new Map(detail.debts.map((d) => [d.id, d.sale_id ?? null]));
   const saleNumber = new Map(sales.map((s) => [s.id, s.reference]));
@@ -210,6 +217,8 @@ export async function fetchCustomerStatement(detail: CustomerDetail, businessId:
         saleReference: saleId ? (saleNumber.get(saleId) ?? null) : null,
       };
     }),
+    from: period?.from ?? null,
+    to: period?.to ?? null,
   });
 }
 

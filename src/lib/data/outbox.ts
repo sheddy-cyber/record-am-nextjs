@@ -44,6 +44,9 @@ const emit = (patch: Partial<Snapshot>) => {
 };
 const EMPTY: Snapshot = { userId: null, items: [], syncing: false, lastSyncedAt: null };
 
+/** What's in the outbox right now (outside React). */
+export const outboxItems = () => snap.items;
+
 export function useOutbox(): Snapshot {
   return useSyncExternalStore(
     (l) => {
@@ -101,9 +104,9 @@ async function send(item: Batch): Promise<SendResult> {
 function describe(code: string, message: string, kind: string): string {
   const refused = code === "42501" || /row-level security|permission/i.test(message);
   // Goods bought: the server's own sentences ("Only the owner or a manager…", "That product was not found…").
-  if (/^(purchase|day_|product_|member_|ownership_|branch_|stock_transfer|business_|profile_)/.test(kind) && (code === "42501" || code === "P0001" || code === "P0002") && message && !/row-level security|permission denied/i.test(message)) return message;
-  // Removing a debt or expense (voice Undo): the server says why it can't.
-  if ((kind === "debt_delete" || kind === "expense_delete") && (code === "42501" || code === "22023") && message && !/row-level security|permission denied/i.test(message)) return message;
+  if (/^(purchase|day_|product_|member_|ownership_|branch_|stock_transfer|business_|profile_|debt_forgive|request_|payment_account_|expense_update)/.test(kind) && (code === "42501" || code === "P0001" || code === "P0002") && message && !/row-level security|permission denied/i.test(message)) return message;
+  // Removing a debt, changing or removing an expense: the server says why it can't.
+  if ((kind === "debt_delete" || kind === "expense_delete" || kind === "expense_update") && (code === "42501" || code === "22023") && message && !/row-level security|permission denied/i.test(message)) return message;
   if (kind.startsWith("purchase") && code === "P0002") return "Something in this goods record was deleted on another device.";
   if (kind === "repayment" && (refused || code === "P0002" || code === "23503"))
     return "The debt this payment was for was deleted on another device, or your role no longer lets you record payments.";

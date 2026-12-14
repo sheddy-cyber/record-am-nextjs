@@ -1,24 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
-import { MoneyInput, Segmented } from "@/components/app/fields";
+import { Segmented } from "@/components/app/fields";
 import { PageHeader } from "@/components/app/Page";
-import PurchaseFields from "@/components/app/PurchaseFields";
 import { LoadError } from "@/components/app/records";
+import BarcodeScanner from "@/components/app/BarcodeScanner";
+import { Pill, PillRow } from "@/components/app/DateRangeFilter";
+import PrintStockSheet from "@/components/app/PrintStockSheet";
+import { RecordsEmpty, SearchBox } from "@/components/app/summary";
 import Sheet from "@/components/app/Sheet";
-import Icon from "@/components/ra/Icon";
-import { Badge, Button, ButtonLink, Field, Notice, inputClass } from "@/components/ra/ui";
-import { dbMessage } from "@/lib/client/db";
-import { count, naira, parseAmount } from "@/lib/format";
-import { branchStock, fetchSuppliers } from "@/lib/data/queries";
-import { buildProductRemove, buildRestock, costAfterRestock, purchaseProblem, submitBatch, type CostStrategy, type PurchaseChoice } from "@/lib/data/save";
+import Icon, { type IconName } from "@/components/ra/Icon";
+import { Button, ButtonLink, Notice } from "@/components/ra/ui";
+import { db, dbMessage } from "@/lib/client/db";
+import { count, naira } from "@/lib/format";
+import { branchStock } from "@/lib/data/queries";
+import { buildProductRemove, submitBatch } from "@/lib/data/save";
 import { useLoader } from "@/lib/data/useLoader";
-import type { Product } from "@/lib/shared/types";
+import type { Category, Product } from "@/lib/shared/types";
 
-type Filter = "all" | "alerts" | "out";
+type Filter = "all" | "low_stock" | "out_of_stock";
 
 export default function StockPage() {
   return (
@@ -30,241 +33,295 @@ export default function StockPage() {
 
 function Stock() {
   const b = useBusiness();
+  const router = useRouter();
   const params = useSearchParams();
-  const [filter, setFilter] = useState<Filter>(params.get("filter") === "alerts" ? "alerts" : "all");
+  const initial = params.get("filter");
+  const [filter, setFilter] = useState<Filter>(initial === "alerts" || initial === "low" ? "low_stock" : initial === "out" ? "out_of_stock" : "all");
+  const [category, setCategory] = useState("all");
   const [query, setQuery] = useState("");
-  const [restocking, setRestocking] = useState<Product | null>(null);
   const [managing, setManaging] = useState<Product | null>(null);
   const [deleting, setDeleting] = useState<Product | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [found, setFound] = useState<{ code: string; product: Product | null } | null>(null);
+  const cats = useLoader(`categories:${b.business.id}`, async () => {
+    const { data, error } = await db().from("categories").select("*").eq("business_id", b.business.id).order("name");
+    if (error) throw error;
+    return (data ?? []) as Category[];
+  });
+  const canManage = b.role === "owner" || b.role === "manager";
+  const stockOf = (p: Product) => branchStock(p, b.branch.id);
+
+  // Every category name in use; "General" for products without one.
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of cats.data ?? []) if (c.name?.trim()) set.add(c.name.trim());
+    for (const p of b.products) if (p.category?.name?.trim()) set.add(p.category.name.trim());
+    const list = [...set].sort((x, y) => x.localeCompare(y));
+    if (b.products.some((p) => !p.category?.name?.trim()) && list.length > 0) list.push("General");
+    return list;
+  }, [cats.data, b.products]);
+
+  const inCategory = useMemo(
+    () => (category === "all" ? b.products : b.products.filter((p) => (p.category?.name?.trim() || "General").toLowerCase() === category.toLowerCase())),
+    [b.products, category],
+  );
+  const stats = useMemo(() => {
+    let low = 0;
+    let out = 0;
+    for (const p of inCategory) {
+      if (p.is_service) continue;
+      const st = branchStock(p, b.branch.id);
+      if (st <= 0) out++;
+      else if (st <= Number(p.reorder_level ?? 5)) low++;
+    }
+    return { total: inCategory.length, low, out };
+  }, [inCategory, b.branch.id]);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return b.products
-      .filter((p) => !q || p.name.toLowerCase().includes(q) || p.sku?.toLowerCase().includes(q))
-      .filter((p) => {
-        if (filter === "all") return true;
-        if (p.is_service) return false;
-        const s = branchStock(p, b.branch.id);
-        return filter === "out" ? s <= 0 : s <= Number(p.reorder_level ?? 5);
-      });
-  }, [b.products, b.branch.id, filter, query]);
+    return inCategory.filter((p) => {
+      if (q && !(p.name.toLowerCase().includes(q) || (p.category?.name ?? "").toLowerCase().includes(q) || (p.barcode ?? "").toLowerCase().includes(q) || (p.sku ?? "").toLowerCase().includes(q))) return false;
+      const st = branchStock(p, b.branch.id);
+      if (filter === "low_stock") return !p.is_service && st > 0 && st <= Number(p.reorder_level ?? 5);
+      if (filter === "out_of_stock") return !p.is_service && st <= 0;
+      return true;
+    });
+  }, [inCategory, query, filter, b.branch.id]);
 
-  const totals = useMemo(() => {
-    let units = 0;
-    let worth = 0;
-    for (const p of b.products) {
-      if (p.is_service) continue;
-      const s = branchStock(p, b.branch.id);
-      units += 1;
-      worth += Math.max(0, s) * Number(b.includeCosts ? p.cost_price : p.selling_price);
-    }
-    return { units, worth };
-  }, [b.products, b.branch.id, b.includeCosts]);
+  const open = (p: Product) => router.push(`/app/stock/edit?id=${p.id}${canManage ? "" : "&restock=1"}`);
+  const onScan = (code: string) => {
+    const c = code.trim().toLowerCase();
+    setFound({ code: code.trim(), product: b.products.find((p) => (p.barcode && p.barcode.trim().toLowerCase() === c) || p.id === code.trim()) ?? null });
+  };
 
   return (
     <>
       <PageHeader
         title="Stock"
-        subtitle={`${totals.units} products · ${b.includeCosts ? "worth" : "selling value"} ${naira(totals.worth)}`}
+        subtitle={`${b.products.length} ${b.products.length === 1 ? "product" : "products"}${b.branches.length > 1 ? ` · ${b.branch.name}` : ""}`}
         actions={
           <>
-            <ButtonLink href="/app/stock/history" variant="secondary" icon="clock">
-              History
-            </ButtonLink>
-            {b.canManageStock && (
-              <ButtonLink href="/app/stock/damage" variant="secondary" icon="alert-triangle">
-                Damaged goods
-              </ButtonLink>
-            )}
-            {b.canManageStock && (
-              <ButtonLink href="/app/stock/new" icon="plus">
-                Add product
-              </ButtonLink>
+            <Button variant="secondary" icon="printer" aria-label="Print or share stock list" onClick={() => setPrinting(true)}>
+              Print
+            </Button>
+            {canManage && (
+              <Button icon="plus" onClick={() => setAdding(true)}>
+                Add stock
+              </Button>
             )}
           </>
         }
       />
-      <div className="flex flex-col sm:flex-row gap-3 mb-5">
-        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search products" aria-label="Search products" className={`${inputClass} sm:max-w-[360px]`} />
+      <div className="flex flex-col gap-2.5 mb-4 max-w-[760px]">
+        <div className="relative">
+          <SearchBox value={query} onChange={setQuery} placeholder={category === "all" ? "Search name or barcode" : `Search ${category}`} className="[&_input]:pr-[84px]" />
+          <span aria-hidden="true" className="absolute right-[46px] top-1/2 -translate-y-1/2 w-px h-5 bg-ra-line" />
+          <button type="button" onClick={() => setScanning(true)} aria-label="Scan barcode" className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 inline-flex items-center justify-center rounded-[10px] hover:bg-ra-wash">
+            <Icon name="scan" size={19} />
+          </button>
+        </div>
         <Segmented
           label="Show"
           value={filter}
           onChange={setFilter}
           options={[
-            { value: "all", label: "All" },
-            { value: "alerts", label: "Running low" },
-            { value: "out", label: "Out of stock" },
+            { value: "all", label: `All ${stats.total}` },
+            { value: "low_stock", label: `Low ${stats.low}` },
+            { value: "out_of_stock", label: `Out ${stats.out}` },
           ]}
         />
+        {categories.length > 1 && (
+          <PillRow label="Category">
+            <Pill label="All" active={category === "all"} onClick={() => setCategory("all")} />
+            {categories.map((c) => (
+              <Pill
+                key={c}
+                label={c}
+                active={category.toLowerCase() === c.toLowerCase()}
+                onClick={() => {
+                  setCategory(c);
+                  setFilter("all");
+                }}
+              />
+            ))}
+          </PillRow>
+        )}
       </div>
       {b.productsError && <LoadError message="Couldn't refresh stock." onRetry={b.reloadProducts} />}
 
-      <div className="rounded-[18px] bg-ra-card border border-ra-line overflow-hidden">
-        <div className="hidden md:grid grid-cols-[1fr_120px_120px_120px_110px] gap-3 px-4 py-2.5 text-[12px] font-medium uppercase tracking-[0.6px] text-ra-stone border-b border-ra-line">
-          <span>Product</span>
-          <span className="text-right">In stock</span>
-          <span className="text-right">Selling price</span>
-          <span className="text-right">{b.includeCosts ? "Cost price" : ""}</span>
-          <span />
-        </div>
-        {b.productsLoading && <p className="px-4 py-6 text-[14px] text-ra-stone">Loading stock…</p>}
-        {!b.productsLoading && rows.length === 0 && (
-          <p className="px-4 py-6 text-[14px] text-ra-stone">{b.products.length === 0 ? "No products yet." : "Nothing matches."}</p>
-        )}
-        <ul>
-          {rows.map((p) => {
-            const s = branchStock(p, b.branch.id);
-            const out = !p.is_service && s <= 0;
-            const low = !p.is_service && !out && s <= Number(p.reorder_level ?? 5);
-            return (
-              <li key={p.id} className="grid grid-cols-[1fr_auto] md:grid-cols-[minmax(0,1fr)_84px_108px_108px_auto] gap-x-3 gap-y-1 items-center px-4 py-3 border-b border-ra-line-soft last:border-0">
-                <span className="min-w-0">
-                  <button type="button" onClick={() => setManaging(p)} className="block max-w-full text-left text-[15px] font-medium truncate hover:underline underline-offset-2">
-                    {p.name}
-                  </button>
-                  <span className="block text-[12.5px] text-ra-stone truncate">
-                    {p.category?.name ? `${p.category.name} · ` : ""}
-                    {p.unit}
-                    {p.sku ? ` · ${p.sku}` : ""}
-                  </span>
-                </span>
-                <span className="text-right ra-num text-[15px]">
-                  {p.is_service ? (
-                    <Badge>Service</Badge>
-                  ) : out ? (
-                    <Badge tone="danger">Out</Badge>
-                  ) : (
-                    <span className={low ? "text-ra-amber-text font-medium" : ""}>{count(s)}</span>
-                  )}
-                </span>
-                <span className="hidden md:block text-right ra-num text-[15px]">{naira(p.selling_price)}</span>
-                <span className="hidden md:block text-right ra-num text-[15px] text-ra-graphite">{b.includeCosts ? naira(p.cost_price) : ""}</span>
-                <span className="col-span-2 md:col-span-1 flex md:justify-end items-center gap-3">
-                  <span className="md:hidden text-[13px] text-ra-stone ra-num">
-                    {naira(p.selling_price)}
-                    {b.includeCosts ? ` · cost ${naira(p.cost_price)}` : ""}
-                  </span>
-                  <span className="ml-auto md:ml-0 flex items-center gap-1.5">
-                    {b.canManageStock && !p.is_service && (
-                      <Button size="sm" variant="tinted" icon="plus" onClick={() => setRestocking(p)}>
-                        Restock
-                      </Button>
+      <div className="max-w-[760px]">
+        {b.productsLoading && b.products.length === 0 ? (
+          <div className="rounded-[18px] bg-ra-card border border-ra-line h-[280px] animate-pulse" />
+        ) : rows.length === 0 ? (
+          <div className="flex flex-col items-center gap-3">
+            <RecordsEmpty
+              icon="box"
+              title={b.products.length === 0 ? "Nothing in stock yet" : "No matches"}
+              text={b.products.length === 0 ? "Add your first product and Record Am will track every unit in and out." : "Try another search, or clear the filters."}
+              action={
+                b.products.length === 0 ? (
+                  canManage ? (
+                    <ButtonLink href="/app/stock/new" size="sm" variant="secondary">
+                      Add a product
+                    </ButtonLink>
+                  ) : undefined
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setQuery("");
+                      setFilter("all");
+                      setCategory("all");
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                )
+              }
+            />
+            {query.trim() && (
+              <ButtonLink href={`/app/market-list?add=1&item=${encodeURIComponent(query.trim())}`} size="sm" variant="tinted" icon="shopping-bag">
+                Add &ldquo;{query.trim()}&rdquo; to market list
+              </ButtonLink>
+            )}
+          </div>
+        ) : (
+          <ul className="rounded-[18px] bg-ra-card border border-ra-line overflow-hidden">
+            {rows.map((p) => {
+              const st = stockOf(p);
+              const out = !p.is_service && st <= 0;
+              const low = !p.is_service && st > 0 && st <= Number(p.reorder_level ?? 5);
+              const tone = out ? "text-ra-red-text" : low ? "text-ra-amber-text" : "";
+              return (
+                <li key={p.id} className="flex items-stretch border-b border-ra-line-soft last:border-0">
+                  <button
+                    type="button"
+                    onClick={() => open(p)}
+                    onContextMenu={(e) => {
+                      if (!canManage) return;
+                      e.preventDefault();
+                      setManaging(p);
+                    }}
+                    className="flex-1 min-w-0 flex items-center gap-3 pl-4 pr-2 py-3 text-left hover:bg-ra-wash"
+                  >
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-[15px] font-medium truncate">{p.name}</span>
+                      <span className="block text-[12.5px] text-ra-stone truncate ra-num">
+                        {naira(p.selling_price)} / {p.unit}
+                        {p.category?.name ? `  ·  ${p.category.name}` : ""}
+                        {b.includeCosts && p.cost_price ? `  ·  cost ${naira(p.cost_price)}` : ""}
+                      </span>
+                    </span>
+                    {p.is_service ? (
+                      <span className="text-[12.5px] text-ra-stone">Service</span>
+                    ) : (
+                      <span className="text-right shrink-0">
+                        <span className={`block text-[16px] font-semibold ra-num ${tone}`}>{count(st)}</span>
+                        <span className={`block text-[12px] ${tone || "text-ra-stone"}`}>{out ? "Out of stock" : low ? "Running low" : "In stock"}</span>
+                      </span>
                     )}
-                    <button type="button" aria-label={`Manage ${p.name}`} onClick={() => setManaging(p)} className="w-9 h-9 rounded-[10px] inline-flex items-center justify-center text-ra-graphite hover:bg-ra-wash">
+                  </button>
+                  {canManage && (
+                    <button type="button" aria-label={`Manage ${p.name}`} onClick={() => setManaging(p)} className="w-10 shrink-0 inline-flex items-center justify-center text-ra-graphite hover:bg-ra-wash">
                       <Icon name="more" size={18} />
                     </button>
-                  </span>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
 
-      {restocking && <RestockSheet product={restocking} onClose={() => setRestocking(null)} />}
       {managing && (
         <ManageSheet
           product={managing}
           onClose={() => setManaging(null)}
-          onRestock={() => { setRestocking(managing); setManaging(null); }}
-          onDelete={() => { setDeleting(managing); setManaging(null); }}
+          onRestock={() => router.push(`/app/stock/edit?id=${managing.id}&restock=1`)}
+          onDelete={() => {
+            setDeleting(managing);
+            setManaging(null);
+          }}
         />
       )}
       {deleting && <DeleteSheet product={deleting} onClose={() => setDeleting(null)} />}
+      {adding && (
+        <Sheet title="Add stock" onClose={() => setAdding(false)}>
+          <p className="text-[14px] text-ra-graphite -mt-3 mb-4">Choose how you want to add items</p>
+          <ul className="rounded-[18px] border border-ra-line overflow-hidden">
+            {(
+              [
+                { icon: "box", title: "One item", subtitle: "Fill in the full details for a single product", go: () => router.push("/app/stock/new") },
+                { icon: "list", title: "Several items", subtitle: "Enter one item after another without leaving the screen", go: () => router.push("/app/stock/rapid") },
+                { icon: "scan", title: "Scan a barcode", subtitle: "Find, restock or add an item from its packaging", go: () => setScanning(true) },
+                { icon: "file-text", title: "Import from Excel or CSV", subtitle: "Bring in a ready-made stock list", go: () => router.push("/app/import?type=stock") },
+              ] as { icon: IconName; title: string; subtitle: string; go: () => void }[]
+            ).map((o) => (
+              <li key={o.title} className="border-b border-ra-line-soft last:border-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdding(false);
+                    o.go();
+                  }}
+                  className="w-full flex items-center gap-3 px-3.5 py-3 text-left hover:bg-ra-wash"
+                >
+                  <span className="w-9 h-9 rounded-[11px] bg-ra-paper-deep inline-flex items-center justify-center shrink-0">
+                    <Icon name={o.icon} size={18} />
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[15px] font-medium">{o.title}</span>
+                    <span className="block text-[12.5px] text-ra-stone">{o.subtitle}</span>
+                  </span>
+                  <Icon name="chevron-right" size={16} className="text-ra-pebble" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Sheet>
+      )}
+      {scanning && <BarcodeScanner title="Scan Inventory Barcode" subtitle="Point at any product barcode to restock or register" onClose={() => setScanning(false)} onScan={onScan} />}
+      {found && (
+        <Sheet title={found.product ? `Found: ${found.product.name}` : "Barcode Not Found"} onClose={() => setFound(null)}>
+          {found.product ? (
+            <>
+              <p className="text-[15px] text-ra-graphite mb-5 ra-num">
+                Current stock: {count(stockOf(found.product))} {found.product.unit}.<br />
+                Price: {naira(found.product.selling_price)}
+              </p>
+              <div className="flex flex-col gap-2.5">
+                <Button full icon="plus" onClick={() => router.push(`/app/stock/edit?id=${found.product!.id}&restock=1`)}>
+                  Restock (+ Stock)
+                </Button>
+                <Button variant="secondary" full onClick={() => router.push(`/app/stock/edit?id=${found.product!.id}`)}>
+                  View / Edit
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="text-[15px] text-ra-graphite mb-5">
+                No product in your catalog has barcode &ldquo;{found.code}&rdquo;. Would you like to add it as a new product?
+              </p>
+              <div className="flex gap-2.5">
+                <Button variant="secondary" full onClick={() => setFound(null)}>
+                  Cancel
+                </Button>
+                {canManage && (
+                  <Button full onClick={() => router.push(`/app/stock/new?barcode=${encodeURIComponent(found.code)}`)}>
+                    Add Product
+                  </Button>
+                )}
+              </div>
+            </>
+          )}
+        </Sheet>
+      )}
+      {printing && <PrintStockSheet initial={filter === "all" ? "all" : "low_and_out"} onClose={() => setPrinting(false)} />}
     </>
-  );
-}
-
-function RestockSheet({ product, onClose }: { product: Product; onClose: () => void }) {
-  const b = useBusiness();
-  const suppliers = useLoader(`suppliers:${b.business.id}`, () => fetchSuppliers(b.business.id));
-  const current = branchStock(product, b.branch.id);
-  const [qty, setQty] = useState("");
-  const [unitCost, setUnitCost] = useState(String(product.cost_price ?? ""));
-  const [selling, setSelling] = useState(String(product.selling_price ?? ""));
-  const [strategy, setStrategy] = useState<CostStrategy>("weighted");
-  const [purchase, setPurchase] = useState<PurchaseChoice>({ record: true, supplierName: "", paidInFull: true });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const quantity = parseAmount(qty);
-  const cost = parseAmount(unitCost);
-  const nextCost = costAfterRestock({ currentStock: current, currentCost: Number(product.cost_price ?? 0), addedQuantity: quantity, newUnitCost: cost, strategy });
-
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    if (quantity <= 0) return setError("Enter how many you're adding.");
-    const problem = purchaseProblem(purchase);
-    if (problem) return setError(problem);
-    setBusy(true);
-    setError(null);
-    try {
-      await submitBatch(
-        buildRestock({
-          businessId: b.business.id,
-          branchId: b.branch.id,
-          userId: b.userId,
-          product,
-          currentStock: current,
-          quantity,
-          unitCost: cost,
-          costStrategy: strategy,
-          sellingPrice: selling.trim() ? parseAmount(selling) : undefined,
-          purchase,
-          suppliers: suppliers.data ?? [],
-        }),
-        { userId: b.userId, businessId: b.business.id, branchId: b.branch.id },
-      );
-      void b.reloadProducts();
-      onClose();
-    } catch (err) {
-      setError(dbMessage(err as { message?: string }, "The restock couldn't be saved. Nothing was recorded; try again."));
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Sheet title={`Restock ${product.name}`} onClose={onClose}>
-      <form onSubmit={save} className="flex flex-col gap-4">
-        <p className="text-[14px] text-ra-graphite -mt-2">
-          {count(current)} {product.unit} in stock now at {b.branch.name}.
-        </p>
-        <div className="grid grid-cols-2 gap-3">
-          <Field id="rq" label={`Quantity added (${product.unit})`} className="mb-0">
-            <input id="rq" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value.replace(/[^0-9.]/g, ""))} className={`${inputClass} ra-num`} autoFocus required />
-          </Field>
-          <Field id="rc" label="Cost per unit" className="mb-0">
-            <MoneyInput id="rc" value={unitCost} onChange={setUnitCost} />
-          </Field>
-        </div>
-        {quantity > 0 && cost > 0 && cost !== Number(product.cost_price ?? 0) && (
-          <div>
-            <p className="text-[13.5px] font-medium text-ra-graphite mb-[7px] ml-0.5">New cost price</p>
-            <Segmented
-              label="New cost price"
-              value={strategy}
-              onChange={setStrategy}
-              options={[
-                { value: "weighted", label: "Average" },
-                { value: "new", label: "Use new cost" },
-                { value: "old", label: "Keep old" },
-              ]}
-            />
-            <p className="text-[12.5px] text-ra-stone mt-1.5 ml-0.5">Cost price becomes {naira(nextCost)}.</p>
-          </div>
-        )}
-        <Field id="rs" label="Selling price" className="mb-0">
-          <MoneyInput id="rs" value={selling} onChange={setSelling} />
-        </Field>
-        <PurchaseFields value={purchase} onChange={setPurchase} suppliers={suppliers.data ?? []} />
-        {error && <Notice tone="danger">{error}</Notice>}
-        <Button type="submit" size="lg" full loading={busy}>
-          Add {quantity > 0 ? `${count(quantity)} ${product.unit}` : "stock"}
-        </Button>
-        <p className="text-[12.5px] text-ra-stone text-center -mt-1 flex items-center justify-center gap-1.5">
-          <Icon name="info" size={14} /> Stock is added on the server, so sales on other devices still count.
-        </p>
-      </form>
-    </Sheet>
   );
 }
 
@@ -279,7 +336,7 @@ function ManageSheet({ product, onClose, onRestock, onDelete }: { product: Produ
         {product.is_service ? "Service" : `${count(stock)} ${product.unit} in stock at ${b.branch.name}`} · sells for {naira(product.selling_price)}
       </p>
       <div className="rounded-[16px] border border-ra-line overflow-hidden">
-        {b.canManageStock && !product.is_service && (
+        {!product.is_service && (
           <button type="button" className={row} onClick={onRestock}>
             <Icon name="plus" size={19} /> Restock
           </button>

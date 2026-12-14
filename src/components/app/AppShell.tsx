@@ -16,6 +16,8 @@ import { SIDEBAR, TABS, isActive, moreOwns } from "./nav";
 import ThemeSwitch from "./ThemeSwitch";
 import { InstallButton } from "./Install";
 import UpdateToast from "./UpdateToast";
+import { Toaster } from "./Toast";
+import AlertChecks from "./AlertChecks";
 import { BusinessProvider, useBusiness } from "./Business";
 import { AUTH_LOST_EVENT } from "@/lib/client/db";
 import { SavedOfflineToast, SyncBanner, SyncChip } from "./SyncStatus";
@@ -148,6 +150,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <TabBar />
         <UpdateToast />
         <SavedOfflineToast />
+        <Toaster />
+        <AlertChecks />
       </div>
       </BusinessProvider>
     </AppSessionContext.Provider>
