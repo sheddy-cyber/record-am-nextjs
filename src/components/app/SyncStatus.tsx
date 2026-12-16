@@ -50,23 +50,6 @@ export function SyncBanner({ online }: { online: boolean }) {
   );
 }
 
-/** Compact status for the sidebar. */
-export function SyncChip() {
-  const { items } = useOutbox();
-  const { waiting, failed } = outboxCounts(items);
-  return (
-    <Link
-      href="/app/sync"
-      className={`flex items-center gap-2 h-9 px-3 rounded-[12px] text-[13.5px] font-medium hover:bg-ra-wash ${
-        failed ? "text-ra-red-text" : waiting ? "text-ra-amber-text" : "text-ra-stone"
-      }`}
-    >
-      <Icon name={failed ? "alert-triangle" : waiting ? "refresh-cw" : "check"} size={16} />
-      {failed ? plural(failed, "record needs attention", "records need attention") : waiting ? `${waiting} waiting to sync` : "Everything is synced"}
-    </Link>
-  );
-}
-
 /** Short note after a save that was kept on this device (the sale screen says it itself). */
 export function SavedOfflineToast() {
   const [text, setText] = useState<string | null>(null);

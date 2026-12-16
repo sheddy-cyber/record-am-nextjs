@@ -182,6 +182,14 @@ const GLYPHS = {
     </>
   ),
   "chevron-left": <P d="M14.5 5.5L8 12l6.5 6.5" />,
+  /** The sidebar itself: a window with its left panel ruled off. */
+  sidebar: (
+    <>
+      <rect x={3.75} y={4.75} width={16.5} height={14.5} rx={3} />
+      <P d="M9.25 4.75v14.5" />
+    </>
+  ),
+  "chevrons-up-down": <P d="M8.5 9.5L12 6l3.5 3.5M8.5 14.5L12 18l3.5-3.5" />,
   "rotate-ccw": <P d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 8.75M4.5 4.5v4.25h4.25" />,
   sliders: (
     <>

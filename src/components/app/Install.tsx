@@ -65,7 +65,7 @@ const HELP: Record<InstallHelp, { title: string; steps: React.ReactNode[] }> = {
   },
 };
 
-function useInstallAction() {
+export function useInstallAction() {
   const { installEvent, installed } = usePwa();
   const [help, setHelp] = useState<InstallHelp | null>(null);
   const run = async () => {
