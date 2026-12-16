@@ -44,6 +44,37 @@ export function StatStrip({ stats, loading, className = "" }: { stats: Stat[]; l
   );
 }
 
+/**
+ * The headline figure and its stat strip. Stacked on phones; side by side on
+ * wide screens, the figure on the left and the strip on the right.
+ */
+export function SummaryBand({ total, stats, className = "" }: { total: React.ReactNode; stats?: React.ReactNode; className?: string }) {
+  return (
+    <div className={`flex flex-col gap-[18px] xl:flex-row xl:items-end xl:justify-between xl:gap-10 ${className}`}>
+      <div className="min-w-0 xl:flex-1">{total}</div>
+      {stats ? <div className="xl:w-[560px] xl:shrink-0">{stats}</div> : null}
+    </div>
+  );
+}
+
+/** Search and filters in one row on wide screens, stacked on phones. */
+export function Toolbar({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  return <div className={`flex flex-col gap-2.5 xl:flex-row xl:items-center xl:gap-3 ${className}`}>{children}</div>;
+}
+
+/** Column headings over a list, shown on wide screens only. */
+export function ListColumns({ columns, className = "" }: { columns: { label: string; align?: "right" }[]; className?: string }) {
+  return (
+    <div className={`hidden xl:grid gap-3 px-4 py-2.5 text-[11.5px] font-semibold uppercase tracking-[0.6px] text-ra-stone border-b border-ra-line ${className}`}>
+      {columns.map((c, i) => (
+        <span key={i} className={c.align === "right" ? "text-right" : ""}>
+          {c.label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 /** The phone's search bar: a magnifier, the field and a clear button. */
 export function SearchBox({ value, onChange, placeholder, className = "", autoFocus }: { value: string; onChange: (v: string) => void; placeholder: string; className?: string; autoFocus?: boolean }) {
   return (

@@ -247,8 +247,8 @@ export default function SalesPage() {
           <span className="text-[13px] font-semibold">{failed > 0 ? "Retry" : "Sync Now"}</span>
         </button>
       )}
-      <div className="flex flex-col gap-2.5 mb-5">
-        <SearchBox value={search} onChange={setSearch} placeholder="Search receipt #, customer, item, staff..." className="sm:max-w-[520px]" />
+      <div className="flex flex-col gap-2.5 mb-5 xl:flex-row xl:items-center xl:gap-3">
+        <SearchBox value={search} onChange={setSearch} placeholder="Search receipt #, customer, item, staff..." className="sm:max-w-[520px] xl:max-w-[420px]" />
         <PillRow label="Period">
           {(
             [
@@ -323,6 +323,16 @@ export default function SalesPage() {
         />
       ) : (
         <>
+          {/* Headings for the columns the rows add when the list is wide (same container widths). */}
+          <div className="@container">
+            <div className="hidden @[720px]:flex items-center gap-3 px-4 pb-1.5 text-[11.5px] font-semibold uppercase tracking-[0.6px] text-ra-stone">
+              <span className="w-[38px] shrink-0" />
+              <span className="flex-1">Customer and items</span>
+              <span className="w-[170px] shrink-0">Payment</span>
+              <span className="hidden @[900px]:block w-[140px] shrink-0">Recorded by</span>
+              <span className="w-[150px] shrink-0 text-right">Amount</span>
+            </div>
+          </div>
           {groups.map((g) => (
             <section key={g.key} className="mb-3.5">
               <div className="sticky top-0 z-10 bg-ra-paper/95 backdrop-blur flex items-center justify-between gap-3 px-1 py-2">

@@ -27,7 +27,7 @@ export default function ProfilePage() {
   return (
     <>
       <PageHeader title="My profile" subtitle={session.email} />
-      <div className="max-w-[640px] flex flex-col gap-5">
+      <div className="max-w-[640px] flex flex-col gap-5 xl:max-w-none xl:block xl:columns-2 xl:gap-6 xl:[&>*]:break-inside-avoid xl:[&>*]:mb-6">
         <div className="rounded-[22px] bg-ra-paper-deep p-5 flex items-center gap-4">
           <span className="w-14 h-14 rounded-full bg-ra-brand-tint text-ra-brand-text text-[18px] font-semibold inline-flex items-center justify-center shrink-0">
             {initialsOf(profile.data?.full_name || session.fullName || session.email)}

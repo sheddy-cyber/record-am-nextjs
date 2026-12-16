@@ -18,6 +18,7 @@ import { InstallButton } from "./Install";
 import UpdateToast from "./UpdateToast";
 import { Toaster } from "./Toast";
 import AlertChecks from "./AlertChecks";
+import { useNotifications } from "@/lib/client/notifications";
 import { BusinessProvider, useBusiness } from "./Business";
 import { AUTH_LOST_EVENT } from "@/lib/client/db";
 import { SavedOfflineToast, SyncBanner, SyncChip } from "./SyncStatus";
@@ -143,7 +144,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <ConnectionBanner online={online} />
             <SyncBanner online={online} />
           </div>
-          <main className="mx-auto w-full max-w-[1120px] px-5 sm:px-8 lg:px-12 pt-[max(20px,env(safe-area-inset-top))] lg:pt-10 pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-14">
+          <main className="mx-auto w-full max-w-[1240px] 2xl:max-w-[1320px] px-5 sm:px-8 lg:px-12 pt-[max(20px,env(safe-area-inset-top))] lg:pt-10 pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-14">
             {children}
           </main>
         </div>
@@ -166,10 +167,13 @@ function Sidebar({ session }: { session: LocalSession }) {
     // stays at the bottom, and only the menu between them scrolls.
     <aside className="hidden lg:flex sticky top-0 h-dvh w-[264px] shrink-0 flex-col bg-ra-card border-r border-ra-line [--ra-icon-cut:var(--ra-paper-deep)]">
       <div className="shrink-0 px-4 pt-6">
-        <Link href="/app" className="flex items-center gap-3 px-2 mb-6">
-          <BrandMark size={34} />
-          <span className="text-[17px] font-semibold tracking-[-0.3px]">Record Am</span>
-        </Link>
+        <div className="flex items-center gap-2 px-2 mb-6">
+          <Link href="/app" className="flex-1 min-w-0 flex items-center gap-3">
+            <BrandMark size={34} />
+            <span className="text-[17px] font-semibold tracking-[-0.3px]">Record Am</span>
+          </Link>
+          <SidebarBell userId={session.userId} active={pathname === "/app/notifications"} />
+        </div>
         <BusinessBadge className="mb-3" />
       </div>
       <nav
@@ -270,7 +274,7 @@ function ConnectionBanner({ online }: { online: boolean }) {
   if (!online)
     return (
       <div role="status" className="bg-ra-amber-tint text-ra-amber-text border-b border-ra-amber-border">
-        <p className="mx-auto max-w-[1120px] px-5 sm:px-8 lg:px-12 py-2.5 pt-[max(10px,env(safe-area-inset-top))] flex items-center gap-2 text-[14px]">
+        <p className="mx-auto max-w-[1240px] 2xl:max-w-[1320px] px-5 sm:px-8 lg:px-12 py-2.5 pt-[max(10px,env(safe-area-inset-top))] flex items-center gap-2 text-[14px]">
           <Icon name="wifi-off" size={17} />
           <span>
             <strong className="font-semibold">You&apos;re offline.</strong>{" "}You can keep recording; it syncs when you&apos;re back.
@@ -281,7 +285,7 @@ function ConnectionBanner({ online }: { online: boolean }) {
   if (backOnline)
     return (
       <div role="status" className="bg-ra-green-tint text-ra-green-text border-b border-ra-green-border">
-        <p className="mx-auto max-w-[1120px] px-5 sm:px-8 lg:px-12 py-2.5 pt-[max(10px,env(safe-area-inset-top))] flex items-center gap-2 text-[14px] font-medium">
+        <p className="mx-auto max-w-[1240px] 2xl:max-w-[1320px] px-5 sm:px-8 lg:px-12 py-2.5 pt-[max(10px,env(safe-area-inset-top))] flex items-center gap-2 text-[14px] font-medium">
           <Icon name="wifi" size={17} /> Back online
         </p>
       </div>
@@ -353,5 +357,25 @@ export function BusinessBadge({ className = "mb-6" }: { className?: string }) {
         <p className="text-[13px] text-ra-stone truncate">{b.branch.name}</p>
       )}
     </div>
+  );
+}
+
+/** Notifications from the sidebar, with the unread count (the phone's Home bell). */
+function SidebarBell({ userId, active }: { userId: string; active: boolean }) {
+  const unread = useNotifications(userId).filter((n) => !n.read).length;
+  return (
+    <Link
+      href="/app/notifications"
+      aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
+      aria-current={active ? "page" : undefined}
+      className={`relative w-9 h-9 inline-flex items-center justify-center rounded-[11px] ${active ? "bg-ra-paper-deep" : "hover:bg-ra-wash"}`}
+    >
+      <Icon name="bell" size={19} />
+      {unread > 0 && (
+        <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-ra-red text-white text-[10.5px] font-semibold inline-flex items-center justify-center ra-num">
+          {unread > 99 ? "99+" : unread}
+        </span>
+      )}
+    </Link>
   );
 }

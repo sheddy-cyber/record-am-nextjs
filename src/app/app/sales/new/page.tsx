@@ -382,7 +382,7 @@ export default function NewSalePage() {
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_420px] gap-6 items-start pb-24 xl:pb-0">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_420px] 2xl:grid-cols-[minmax(0,1fr)_460px] gap-6 xl:gap-8 items-start pb-24 xl:pb-0">
         {/* Products */}
         <section aria-label="Products">
           <div className="relative mb-3">
@@ -442,7 +442,7 @@ export default function NewSalePage() {
         </section>
 
         {/* Cart and payment */}
-        <section id="checkout" aria-label="Sale" className="xl:sticky xl:top-6 rounded-[22px] bg-ra-card border border-ra-line p-4 sm:p-5">
+        <section id="checkout" aria-label="Sale" className="xl:sticky xl:top-6 xl:max-h-[calc(100dvh-48px)] xl:overflow-y-auto rounded-[22px] bg-ra-card border border-ra-line p-4 sm:p-5">
           <h2 className="text-[18px] font-semibold tracking-[-0.3px] mb-3">This sale</h2>
           {lines.length === 0 ? (
             <p className="text-[14px] text-ra-stone py-6 text-center rounded-[14px] bg-ra-paper-deep">Tap a product to add it.</p>

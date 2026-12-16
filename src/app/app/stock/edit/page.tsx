@@ -5,10 +5,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import BarcodeScanner from "@/components/app/BarcodeScanner";
 import { useBusiness } from "@/components/app/Business";
-import { BackHeader } from "@/components/app/Page";
+import { BackHeader, TwoColumn } from "@/components/app/Page";
 import { ConfirmSheet, CostStrategySelector, MarginLine, ProductFields, PurchaseLinkFields, defaultPurchaseLink, type CostStrategy } from "@/components/app/ProductForm";
 import { RecordsEmpty } from "@/components/app/summary";
 import { showToast } from "@/components/app/Toast";
+import Icon from "@/components/ra/Icon";
 import { Button, ButtonLink, Notice } from "@/components/ra/ui";
 import { dbMessage } from "@/lib/client/db";
 import { count, naira } from "@/lib/format";
@@ -201,10 +202,14 @@ function EditForm({ product, restock, onRestock }: { product: Product; restock: 
 
   const low = current <= Number(product.reorder_level || 0);
   return (
-    <div className="max-w-[640px]">
+    <div className="max-w-[1080px]">
       <BackHeader href="/app/stock" title={restock ? "Restock" : "Edit product"} subtitle={product.name} />
+      <TwoColumn
+        asideFirst
+        aside={
+          <>
       {!product.is_service && (
-        <div className="rounded-[22px] bg-ra-card border border-ra-line p-4 mb-5 flex items-center gap-3">
+        <div className="rounded-[22px] bg-ra-card border border-ra-line p-4 flex items-center gap-3">
           <div className="flex-1">
             <p className="text-[13.5px] font-medium text-ra-graphite">In stock at {b.branch.name}</p>
             <p className="text-[36px] leading-[42px] font-semibold tracking-[-0.8px] ra-num">
@@ -222,7 +227,19 @@ function EditForm({ product, restock, onRestock }: { product: Product; restock: 
           )}
         </div>
       )}
-
+            {manager && !product.is_service && (
+              <div className="hidden xl:flex flex-col rounded-[18px] bg-ra-card border border-ra-line overflow-hidden">
+                <Link href={`/app/stock/damage?id=${product.id}`} className="flex items-center gap-3 px-4 py-3 text-[14.5px] hover:bg-ra-wash border-b border-ra-line-soft">
+                  <Icon name="alert-octagon" size={18} className="text-ra-stone" /> Record damaged stock
+                </Link>
+                <Link href={`/app/stock/history`} className="flex items-center gap-3 px-4 py-3 text-[14.5px] hover:bg-ra-wash">
+                  <Icon name="list" size={18} className="text-ra-stone" /> Stock history
+                </Link>
+              </div>
+            )}
+          </>
+        }
+      >
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -287,6 +304,7 @@ function EditForm({ product, restock, onRestock }: { product: Product; restock: 
           {restock ? "Add to stock" : "Save changes"}
         </Button>
       </form>
+      </TwoColumn>
 
       {scanning && <BarcodeScanner title="Scan Product Barcode" subtitle="Point at any barcode or QR code on the packaging" onClose={() => setScanning(false)} onScan={(c) => setBarcode(c)} />}
       {ask === "missing-cost" && (

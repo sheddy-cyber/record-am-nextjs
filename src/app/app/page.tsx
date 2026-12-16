@@ -111,32 +111,37 @@ export default function HomePage() {
   return (
     <>
       {/* Header: date and greeting, then offline, notifications and the business. */}
-      <header className="mb-4 flex items-start gap-3">
-        <div className="flex-1 min-w-0">
-          <p className="text-[13px] font-medium text-ra-stone mb-1">{today}</p>
+      {/* Phones: date and the buttons share the top line, so the greeting gets the full width.
+          Wider screens: date and greeting on the left, the buttons on the right. */}
+      <header className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-start sm:gap-3">
+        <div className="flex items-center justify-between gap-3 sm:contents">
+          <p className="text-[13px] font-medium text-ra-stone sm:hidden">{today}</p>
+          <div className="flex items-center gap-2.5 shrink-0 sm:order-2">
+            <VoiceButton />
+            {!online && (
+              <Link href="/app/sync" aria-label="Offline" className="w-10 h-10 rounded-full bg-ra-red-tint text-ra-red-text inline-flex items-center justify-center">
+                <Icon name="wifi-off" size={19} />
+              </Link>
+            )}
+            <Link href="/app/notifications" aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"} className="relative w-10 h-10 rounded-full border border-ra-line bg-ra-card inline-flex lg:hidden items-center justify-center hover:border-ra-line-strong">
+              <Icon name="bell" size={19} />
+              {unread > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-ra-red text-white text-[11px] font-semibold inline-flex items-center justify-center ra-num">
+                  {unread > 99 ? "99+" : unread}
+                </span>
+              )}
+            </Link>
+            <Link href="/app/settings" aria-label="Business settings" className="active:scale-[0.92] transition-transform">
+              <BusinessAvatar name={b.business.name || "My Business"} logoUrl={b.business.logo_url} size={38} />
+            </Link>
+          </div>
+        </div>
+        <div className="flex-1 min-w-0 sm:order-1">
+          <p className="hidden sm:block text-[13px] font-medium text-ra-stone mb-1">{today}</p>
           <h1 className="text-[30px] leading-[36px] lg:text-[34px] lg:leading-[40px] font-semibold tracking-[-0.9px] line-clamp-2">
             {hello}
             {firstName(session) ? `, ${firstName(session)}` : ""}
           </h1>
-        </div>
-        <div className="flex items-center gap-2.5 pt-0.5 shrink-0">
-          <VoiceButton />
-          {!online && (
-            <Link href="/app/sync" aria-label="Offline" className="w-10 h-10 rounded-full bg-ra-red-tint text-ra-red-text inline-flex items-center justify-center">
-              <Icon name="wifi-off" size={19} />
-            </Link>
-          )}
-          <Link href="/app/notifications" aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"} className="relative w-10 h-10 rounded-full border border-ra-line bg-ra-card inline-flex items-center justify-center hover:border-ra-line-strong">
-            <Icon name="bell" size={19} />
-            {unread > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-ra-red text-white text-[11px] font-semibold inline-flex items-center justify-center ra-num">
-                {unread > 99 ? "99+" : unread}
-              </span>
-            )}
-          </Link>
-          <Link href="/app/settings" aria-label="Business settings" className="active:scale-[0.92] transition-transform">
-            <BusinessAvatar name={b.business.name || "My Business"} logoUrl={b.business.logo_url} size={38} />
-          </Link>
         </div>
       </header>
       <BranchPill className="mb-6" />
@@ -145,8 +150,9 @@ export default function HomePage() {
         {dash.error && <LoadError message="Couldn't refresh today's figures." onRetry={dash.reload} />}
         <SavedCopyNote at={dash.savedAt} />
 
-        {/* Today */}
-        <section aria-label="Sales today">
+        {/* Today, with the quick actions beside it on wide screens. */}
+        <div className="flex flex-col gap-6 xl:flex-row xl:items-end xl:justify-between xl:gap-10">
+        <section aria-label="Sales today" className="min-w-0 xl:flex-1">
           <div className="flex items-center justify-between max-w-[520px]">
             <p className="text-[14px] font-medium text-ra-graphite">Sales today</p>
             <button
@@ -196,7 +202,7 @@ export default function HomePage() {
         </section>
 
         {/* Quick actions */}
-        <div className="grid grid-cols-4 gap-2.5 max-w-[640px]">
+        <div className="grid grid-cols-4 gap-2.5 w-full max-w-[640px] xl:w-[480px] xl:shrink-0">
           {QUICK.map((a) => {
             const href = a.stockOnly && !b.canManageStock ? "/app/stock" : a.href;
             const label = a.stockOnly && !b.canManageStock ? "Stock" : a.label;
@@ -215,9 +221,11 @@ export default function HomePage() {
           })}
         </div>
 
+        </div>
+
         <InstallCard />
 
-        <div className="grid grid-cols-1 xl:grid-cols-[3fr_2fr] gap-6 items-start">
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-6 xl:gap-8 items-start">
           {/* Recent activity */}
           <section className="xl:order-1">
             <div className="flex items-baseline justify-between mb-2.5">
@@ -247,7 +255,7 @@ export default function HomePage() {
 
           {/* Needs attention */}
           {attention.length > 0 && (
-            <section className="xl:order-2">
+            <section className="xl:order-2 xl:sticky xl:top-8">
               <h2 className="text-[17px] font-semibold tracking-[-0.3px] mb-2.5">Needs attention</h2>
               <ul className="rounded-[18px] bg-ra-card border border-ra-line overflow-hidden">
                 {attention.map((item) => (

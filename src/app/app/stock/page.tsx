@@ -10,7 +10,7 @@ import { LoadError } from "@/components/app/records";
 import BarcodeScanner from "@/components/app/BarcodeScanner";
 import { Pill, PillRow } from "@/components/app/DateRangeFilter";
 import PrintStockSheet from "@/components/app/PrintStockSheet";
-import { RecordsEmpty, SearchBox } from "@/components/app/summary";
+import { ListColumns, RecordsEmpty, SearchBox } from "@/components/app/summary";
 import Sheet from "@/components/app/Sheet";
 import Icon, { type IconName } from "@/components/ra/Icon";
 import { Button, ButtonLink, Notice } from "@/components/ra/ui";
@@ -22,6 +22,12 @@ import { useLoader } from "@/lib/data/useLoader";
 import type { Category, Product } from "@/lib/shared/types";
 
 type Filter = "all" | "low_stock" | "out_of_stock";
+
+// Wide screens: product, category, selling price, (cost), in stock; the manage button sits outside the row.
+const COLS = "grid-cols-[minmax(0,2fr)_minmax(0,1fr)_120px_130px_48px]";
+const COLS_COST = "grid-cols-[minmax(0,2fr)_minmax(0,1fr)_120px_120px_130px_48px]";
+const ROW = "xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_120px_130px]";
+const ROW_COST = "xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_120px_120px_130px]";
 
 export default function StockPage() {
   return (
@@ -114,7 +120,7 @@ function Stock() {
           </>
         }
       />
-      <div className="flex flex-col gap-2.5 mb-4 max-w-[760px]">
+      <div className="flex flex-col gap-2.5 mb-4 xl:grid xl:grid-cols-[minmax(0,420px)_minmax(0,360px)] xl:gap-3 xl:items-center">
         <div className="relative">
           <SearchBox value={query} onChange={setQuery} placeholder={category === "all" ? "Search name or barcode" : `Search ${category}`} className="[&_input]:pr-[84px]" />
           <span aria-hidden="true" className="absolute right-[46px] top-1/2 -translate-y-1/2 w-px h-5 bg-ra-line" />
@@ -133,7 +139,7 @@ function Stock() {
           ]}
         />
         {categories.length > 1 && (
-          <PillRow label="Category">
+          <PillRow label="Category" className="xl:col-span-2">
             <Pill label="All" active={category === "all"} onClick={() => setCategory("all")} />
             {categories.map((c) => (
               <Pill
@@ -151,7 +157,7 @@ function Stock() {
       </div>
       {b.productsError && <LoadError message="Couldn't refresh stock." onRetry={b.reloadProducts} />}
 
-      <div className="max-w-[760px]">
+      <div>
         {b.productsLoading && b.products.length === 0 ? (
           <div className="rounded-[18px] bg-ra-card border border-ra-line h-[280px] animate-pulse" />
         ) : rows.length === 0 ? (
@@ -189,50 +195,75 @@ function Stock() {
             )}
           </div>
         ) : (
-          <ul className="rounded-[18px] bg-ra-card border border-ra-line overflow-hidden">
-            {rows.map((p) => {
-              const st = stockOf(p);
-              const out = !p.is_service && st <= 0;
-              const low = !p.is_service && st > 0 && st <= Number(p.reorder_level ?? 5);
-              const tone = out ? "text-ra-red-text" : low ? "text-ra-amber-text" : "";
-              return (
-                <li key={p.id} className="flex items-stretch border-b border-ra-line-soft last:border-0">
-                  <button
-                    type="button"
-                    onClick={() => open(p)}
-                    onContextMenu={(e) => {
-                      if (!canManage) return;
-                      e.preventDefault();
-                      setManaging(p);
-                    }}
-                    className="flex-1 min-w-0 flex items-center gap-3 pl-4 pr-2 py-3 text-left hover:bg-ra-wash"
-                  >
-                    <span className="flex-1 min-w-0">
-                      <span className="block text-[15px] font-medium truncate">{p.name}</span>
-                      <span className="block text-[12.5px] text-ra-stone truncate ra-num">
-                        {naira(p.selling_price)} / {p.unit}
-                        {p.category?.name ? `  ·  ${p.category.name}` : ""}
-                        {b.includeCosts && p.cost_price ? `  ·  cost ${naira(p.cost_price)}` : ""}
+          <div className="rounded-[18px] bg-ra-card border border-ra-line overflow-hidden">
+            <ListColumns
+              className={`${b.includeCosts ? COLS_COST : COLS} !pr-0`}
+              columns={[
+                { label: "Product" },
+                { label: "Category" },
+                { label: "Selling price", align: "right" },
+                ...(b.includeCosts ? [{ label: "Cost price", align: "right" as const }] : []),
+                { label: "In stock", align: "right" },
+                { label: "" },
+              ]}
+            />
+            <ul>
+              {rows.map((p) => {
+                const st = stockOf(p);
+                const out = !p.is_service && st <= 0;
+                const low = !p.is_service && st > 0 && st <= Number(p.reorder_level ?? 5);
+                const tone = out ? "text-ra-red-text" : low ? "text-ra-amber-text" : "";
+                return (
+                  <li key={p.id} className="flex items-stretch border-b border-ra-line-soft last:border-0 hover:bg-ra-wash">
+                    <button
+                      type="button"
+                      onClick={() => open(p)}
+                      onContextMenu={(e) => {
+                        if (!canManage) return;
+                        e.preventDefault();
+                        setManaging(p);
+                      }}
+                      className={`flex-1 min-w-0 flex items-center gap-3 pl-4 pr-2 xl:pr-3 py-3 text-left xl:grid ${b.includeCosts ? ROW_COST : ROW}`}
+                    >
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-[15px] font-medium truncate">{p.name}</span>
+                        <span className="block text-[12.5px] text-ra-stone truncate ra-num xl:hidden">
+                          {naira(p.selling_price)} / {p.unit}
+                          {p.category?.name ? `  ·  ${p.category.name}` : ""}
+                          {b.includeCosts && p.cost_price ? `  ·  cost ${naira(p.cost_price)}` : ""}
+                        </span>
+                        <span className="hidden xl:block text-[12.5px] text-ra-stone truncate">
+                          per {p.unit}
+                          {p.barcode ? ` · ${p.barcode}` : ""}
+                        </span>
                       </span>
-                    </span>
-                    {p.is_service ? (
-                      <span className="text-[12.5px] text-ra-stone">Service</span>
-                    ) : (
-                      <span className="text-right shrink-0">
-                        <span className={`block text-[16px] font-semibold ra-num ${tone}`}>{count(st)}</span>
-                        <span className={`block text-[12px] ${tone || "text-ra-stone"}`}>{out ? "Out of stock" : low ? "Running low" : "In stock"}</span>
-                      </span>
-                    )}
-                  </button>
-                  {canManage && (
-                    <button type="button" aria-label={`Manage ${p.name}`} onClick={() => setManaging(p)} className="w-10 shrink-0 inline-flex items-center justify-center text-ra-graphite hover:bg-ra-wash">
-                      <Icon name="more" size={18} />
+                      <span className="hidden xl:block text-[13.5px] text-ra-graphite truncate">{p.category?.name || "General"}</span>
+                      <span className="hidden xl:block text-right text-[14px] font-medium ra-num">{naira(p.selling_price)}</span>
+                      {b.includeCosts && <span className="hidden xl:block text-right text-[14px] ra-num text-ra-graphite">{p.cost_price ? naira(p.cost_price) : "—"}</span>}
+                      {p.is_service ? (
+                        <span className="text-right text-[12.5px] text-ra-stone">Service</span>
+                      ) : (
+                        <span className="text-right shrink-0">
+                          <span className={`block text-[16px] font-semibold ra-num ${tone}`}>
+                            {count(st)}
+                            <span className="hidden xl:inline text-[12.5px] font-normal text-ra-stone"> {p.unit}</span>
+                          </span>
+                          <span className={`block text-[12px] ${tone || "text-ra-stone"}`}>{out ? "Out of stock" : low ? "Running low" : "In stock"}</span>
+                        </span>
+                      )}
                     </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+                    {canManage ? (
+                      <button type="button" aria-label={`Manage ${p.name}`} onClick={() => setManaging(p)} className="w-10 xl:w-12 shrink-0 inline-flex items-center justify-center text-ra-graphite hover:bg-ra-paper-deep">
+                        <Icon name="more" size={18} />
+                      </button>
+                    ) : (
+                      <span aria-hidden="true" className="hidden xl:block w-12 shrink-0" />
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         )}
       </div>
 

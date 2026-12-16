@@ -11,6 +11,7 @@ import { DateRangeFilter } from "@/components/app/DateRangeFilter";
 import { AccountTotal, RecordsEmpty, StatStrip } from "@/components/app/summary";
 import { isInRange, periodPhrase, resolveDateRange, type DateRangeValue } from "@/lib/shared/dateRanges";
 import Sheet from "@/components/app/Sheet";
+import { TwoColumn } from "@/components/app/Page";
 import Icon, { type IconName } from "@/components/ra/Icon";
 import { Button, ButtonLink, Notice } from "@/components/ra/ui";
 import { dbMessage } from "@/lib/client/db";
@@ -90,14 +91,19 @@ export default function SupplierPage() {
       </div>
       <SavedCopyNote at={detail.savedAt} />
 
+      <TwoColumn
+        asideFirst
+        width={400}
+        aside={
+          <div className="flex flex-col">
       <AccountTotal label="Total bought" amount={bought} note={`Across ${purchases.length} goods ${purchases.length === 1 ? "record" : "records"}`} />
-      <div className={`grid ${b.canManageStock ? "grid-cols-3" : "grid-cols-2"} gap-2.5 mt-5 max-w-[560px]`}>
+      <div className={`grid ${b.canManageStock ? "grid-cols-3" : "grid-cols-2"} gap-2.5 mt-5`}>
         {b.canManageStock && <Tile href={`/app/purchases/new?supplier=${s.id}`} icon="truck" label="Record goods" primary />}
         {s.phone ? <Tile href={`tel:${s.phone.replace(/\s+/g, "")}`} icon="phone" label="Call" /> : <Tile href={`/app/suppliers/edit?id=${s.id}`} icon="edit-2" label="Edit" />}
         <Tile onClick={() => setStatement(true)} icon="share-2" label="Statement" />
       </div>
       <StatStrip
-        className="mt-3 mb-5 max-w-[560px]"
+        className="mt-3 mb-6"
         stats={[
           { label: "Balance owed", value: naira(owed), tone: owed > 0 ? "danger" : undefined },
           { label: "Goods records", value: String(purchases.length) },
@@ -120,6 +126,9 @@ export default function SupplierPage() {
         </div>
       )}
 
+          </div>
+        }
+      >
       <section>
         <div className="flex items-baseline justify-between mb-2.5">
           <h2 className="text-[17px] font-semibold tracking-[-0.3px]">Goods bought</h2>
@@ -165,6 +174,8 @@ export default function SupplierPage() {
           </ul>
         )}
       </section>
+
+      </TwoColumn>
 
       {statement && (
         <StatementSheet

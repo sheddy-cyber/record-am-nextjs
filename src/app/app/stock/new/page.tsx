@@ -4,8 +4,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import BarcodeScanner from "@/components/app/BarcodeScanner";
 import { useBusiness } from "@/components/app/Business";
-import { BackHeader } from "@/components/app/Page";
-import { ConfirmSheet, ProductFields, PurchaseLinkFields, defaultPurchaseLink } from "@/components/app/ProductForm";
+import { BackHeader, TwoColumn } from "@/components/app/Page";
+import { ConfirmSheet, ProductFields, ProductPreview, PurchaseLinkFields, defaultPurchaseLink } from "@/components/app/ProductForm";
 import { showToast } from "@/components/app/Toast";
 import { Button, ButtonLink, Notice } from "@/components/ra/ui";
 import { dbMessage } from "@/lib/client/db";
@@ -137,9 +137,13 @@ export default function AddStockPage() {
   }
 
   return (
-    <div className="max-w-[640px]">
+    <div className="max-w-[1080px]">
       <BackHeader href="/app/stock" title="Add Stock" subtitle="Create a new stock or service item." />
-      <div className="rounded-[16px] bg-ra-card border border-ra-line px-4 py-3 mb-5 flex items-center gap-2.5">
+      <TwoColumn
+        asideFirst
+        aside={
+          <>
+      <div className="rounded-[16px] bg-ra-card border border-ra-line px-4 py-3 flex items-center gap-2.5">
         <p className="flex-1 text-[14px] font-medium text-ra-graphite">Adding many products?</p>
         <ButtonLink href="/app/stock/rapid" size="sm" variant="tinted">
           Batch
@@ -148,6 +152,10 @@ export default function AddStockPage() {
           Excel
         </ButtonLink>
       </div>
+            <ProductPreview name={name} unit={unit} selling={selling} cost={canSetCost ? cost : ""} qty={isService ? "" : qty} isService={isService} className="hidden xl:block" />
+          </>
+        }
+      >
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -184,6 +192,7 @@ export default function AddStockPage() {
           {busy ? "Saving..." : "Add Product"}
         </Button>
       </form>
+      </TwoColumn>
 
       {scanning && <BarcodeScanner title="Scan Product Barcode" subtitle="Point at any barcode or QR code on the packaging" onClose={() => setScanning(false)} onScan={(c) => setBarcode(c)} />}
       {askCost && (

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
 import { CustomerFields, MoneyInput } from "@/components/app/fields";
-import { BackHeader } from "@/components/app/Page";
+import { BackHeader, TwoColumn } from "@/components/app/Page";
 import { showToast } from "@/components/app/Toast";
 import { Button, Field, Notice, inputClass } from "@/components/ra/ui";
 import { dbMessage } from "@/lib/client/db";
@@ -68,9 +68,10 @@ export default function RecordDebtPage() {
   }
 
   return (
-    <div className="max-w-[560px]">
+    <div className="max-w-[1040px]">
       <BackHeader href="/app/debts" title="Record Debt" subtitle="Money a customer owes you" />
-      <div className="rounded-[18px] bg-ra-card border border-ra-line p-4 mb-5">
+      <TwoColumn asideFirst aside={<>
+      <div className="rounded-[18px] bg-ra-card border border-ra-line p-4">
         <p className="text-[13px] font-semibold mb-1">Standalone Debt vs. Credit Sale</p>
         <p className="text-[12.5px] leading-[18px] text-ra-graphite">
           Use this screen for prior customer balances, cash loans, or services. If you are selling items from inventory on credit, record it through{" "}
@@ -80,6 +81,7 @@ export default function RecordDebtPage() {
           so your stock is accurately deducted.
         </p>
       </div>
+        </>}>
       <form onSubmit={save} className="rounded-[22px] bg-ra-card border border-ra-line p-4 sm:p-6 flex flex-col gap-4">
         <CustomerFields customers={customers.data ?? []} name={name} phone={phone} onName={setName} onPhone={setPhone} required />
         <Field id="da" label="Amount Owed" required className="mb-0">
@@ -105,6 +107,7 @@ export default function RecordDebtPage() {
           Record Debt
         </Button>
       </form>
+      </TwoColumn>
     </div>
   );
 }

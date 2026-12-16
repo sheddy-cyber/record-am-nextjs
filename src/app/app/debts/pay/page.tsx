@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
 import { EXPENSE_PAYMENT_METHODS } from "@/components/app/expenseMeta";
 import { MoneyInput } from "@/components/app/fields";
-import { BackHeader } from "@/components/app/Page";
+import { BackHeader, Panel, TwoColumn } from "@/components/app/Page";
 import { AccountPicker, usePaymentAccounts } from "@/components/app/PaymentAccounts";
 import { useQueryParam } from "@/components/app/People";
 import { RecordsEmpty } from "@/components/app/summary";
@@ -144,21 +144,43 @@ export default function RecordPaymentPage() {
   }
 
   return (
-    <div className="max-w-[560px]">
+    <div className="max-w-[1040px]">
       <BackHeader href="/app/debts" title="Record Payment" subtitle={debt.customer_name} />
-      <div className="rounded-[22px] bg-ra-card border border-ra-line p-[18px] mb-5">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-[12px] font-medium tracking-[0.5px] text-ra-stone">Outstanding Balance</p>
-            <p className="text-[32px] font-bold text-ra-red mt-1 ra-num">{naira(debt.balance)}</p>
-          </div>
-          <button type="button" onClick={() => changeAmount(String(debt.balance))} className="px-3 py-1.5 rounded-full bg-ra-brand-tint border border-ra-brand-border text-[12px] font-bold text-ra-brand-text hover:opacity-80">
-            Pay in Full
-          </button>
-        </div>
-        <p className="text-[12.5px] leading-[18px] text-ra-graphite mt-2.5">Payments are automatically tracked and reconciled into today&apos;s revenue.</p>
-      </div>
-
+      <TwoColumn
+        asideFirst
+        aside={
+          <>
+            <div className="rounded-[22px] bg-ra-card border border-ra-line p-[18px]">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[12px] font-medium tracking-[0.5px] text-ra-stone">Outstanding Balance</p>
+                  <p className="text-[32px] font-bold text-ra-red mt-1 ra-num">{naira(debt.balance)}</p>
+                </div>
+                <button type="button" onClick={() => changeAmount(String(debt.balance))} className="px-3 py-1.5 rounded-full bg-ra-brand-tint border border-ra-brand-border text-[12px] font-bold text-ra-brand-text hover:opacity-80">
+                  Pay in Full
+                </button>
+              </div>
+              <p className="text-[12.5px] leading-[18px] text-ra-graphite mt-2.5">Payments are automatically tracked and reconciled into today&apos;s revenue.</p>
+            </div>
+          <Panel title="This debt" className="hidden xl:block">
+            <dl className="text-[13.5px]">
+              {[
+                { label: "Owed at first", value: naira(debt.original_amount) },
+                { label: "Paid so far", value: naira(debt.amount_paid) },
+                { label: "Recorded", value: new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(debt.created_at)) },
+                ...(debt.due_date ? [{ label: "Due", value: new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(debt.due_date)) }] : []),
+                { label: "From", value: debt.sale_id ? "A sale" : "Recorded debt" },
+              ].map((r) => (
+                <div key={r.label} className="flex justify-between gap-4 py-2 border-b border-ra-line-soft last:border-0">
+                  <dt className="text-ra-stone">{r.label}</dt>
+                  <dd className="font-medium ra-num text-right">{r.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </Panel>
+          </>
+        }
+      >
       <form onSubmit={save} className="rounded-[22px] bg-ra-card border border-ra-line p-4 sm:p-[18px] flex flex-col gap-3.5">
         <Field id="ra" label="Amount Being Paid" required className="mb-0">
           <MoneyInput id="ra" value={amount} onChange={changeAmount} required autoFocus />
@@ -227,6 +249,7 @@ export default function RecordPaymentPage() {
           Confirm Repayment
         </Button>
       </form>
+      </TwoColumn>
     </div>
   );
 }

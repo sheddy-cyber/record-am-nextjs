@@ -89,11 +89,11 @@ export default function SaleActions({ a }: { a: ShownActivity }) {
     <>
       <div className="flex gap-2 mt-3">
         {isSale && (
-          <Button size="sm" variant="secondary" icon="edit" onClick={edit} className="flex-1">
+          <Button size="sm" variant="secondary" icon="edit" onClick={edit} className="flex-1 @[720px]:flex-none @[720px]:min-w-[120px]">
             Edit
           </Button>
         )}
-        <Button size="sm" icon="file-text" onClick={openReceipt} className="flex-1">
+        <Button size="sm" icon="file-text" onClick={openReceipt} className="flex-1 @[720px]:flex-none @[720px]:min-w-[120px]">
           Receipt
         </Button>
         <button
@@ -103,9 +103,10 @@ export default function SaleActions({ a }: { a: ShownActivity }) {
             setConfirming(true);
           }}
           aria-label={isSale ? "Delete sale" : "Delete payment"}
-          className="w-10 h-10 shrink-0 inline-flex items-center justify-center rounded-[12px] bg-ra-red-tint text-ra-red-text hover:opacity-80"
+          className="w-10 h-10 @[720px]:h-[38px] @[720px]:w-auto @[720px]:px-3.5 @[720px]:gap-1.5 @[720px]:text-[14px] @[720px]:font-semibold shrink-0 inline-flex items-center justify-center rounded-[12px] bg-ra-red-tint text-ra-red-text hover:opacity-80"
         >
           <Icon name="trash" size={17} />
+          <span className="hidden @[720px]:inline">Delete</span>
         </button>
       </div>
       {error && !confirming ? (

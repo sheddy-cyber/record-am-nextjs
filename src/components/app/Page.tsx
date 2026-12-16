@@ -61,3 +61,46 @@ export function EmptyState({ icon, title, body }: { icon: IconName; title: strin
   );
 }
 
+/**
+ * Desktop-first split: the work on the left, context on the right (a
+ * summary, what you're about to save, what was just added). On phones the
+ * side panel stacks: above the work when it's a summary, else below.
+ */
+export function TwoColumn({
+  children,
+  aside,
+  asideFirst = false,
+  width = 360,
+  className = "",
+}: {
+  children: React.ReactNode;
+  aside: React.ReactNode;
+  /** Phones: show the side panel before the main column. */
+  asideFirst?: boolean;
+  /** Side panel width on wide screens, in pixels. */
+  width?: 320 | 360 | 400;
+  className?: string;
+}) {
+  const cols = width === 320 ? "xl:grid-cols-[minmax(0,1fr)_320px]" : width === 400 ? "xl:grid-cols-[minmax(0,1fr)_400px]" : "xl:grid-cols-[minmax(0,1fr)_360px]";
+  return (
+    <div className={`flex flex-col gap-6 xl:grid ${cols} xl:gap-8 xl:items-start ${className}`}>
+      <div className={`min-w-0 ${asideFirst ? "order-2 xl:order-none" : ""}`}>{children}</div>
+      {/* Sticky beside a long list; scrolls on its own when taller than the window. */}
+      <aside
+        className={`min-w-0 xl:sticky xl:top-8 xl:max-h-[calc(100dvh-64px)] xl:overflow-y-auto xl:overscroll-contain [scrollbar-width:thin] flex flex-col gap-4 ${asideFirst ? "order-1 xl:order-none" : ""}`}
+      >
+        {aside}
+      </aside>
+    </div>
+  );
+}
+
+/** A titled card for a side panel. */
+export function Panel({ title, children, className = "" }: { title?: React.ReactNode; children: React.ReactNode; className?: string }) {
+  return (
+    <section className={`rounded-[20px] bg-ra-card border border-ra-line p-4 ${className}`}>
+      {title ? <h2 className="text-[13px] font-semibold uppercase tracking-[0.6px] text-ra-stone mb-3">{title}</h2> : null}
+      {children}
+    </section>
+  );
+}

@@ -6,7 +6,7 @@ import BarcodeScanner from "@/components/app/BarcodeScanner";
 import { useBusiness } from "@/components/app/Business";
 import { Pill, PillRow } from "@/components/app/DateRangeFilter";
 import { MoneyInput } from "@/components/app/fields";
-import { BackHeader } from "@/components/app/Page";
+import { BackHeader, TwoColumn } from "@/components/app/Page";
 import { ConfirmSheet, PurchaseLinkFields, SectionTitle, defaultPurchaseLink, useCategories } from "@/components/app/ProductForm";
 import { showToast } from "@/components/app/Toast";
 import Icon from "@/components/ra/Icon";
@@ -182,7 +182,7 @@ export default function RapidAddStockPage() {
   const leave = () => (name.trim() || selling.trim() ? setLeaving(true) : router.push("/app/stock"));
 
   return (
-    <div className="max-w-[640px]">
+    <div className="max-w-[1120px]">
       <BackHeader
         href="/app/stock"
         onBack={leave}
@@ -194,6 +194,21 @@ export default function RapidAddStockPage() {
           </Button>
         }
       />
+      <TwoColumn
+        width={400}
+        aside={
+          items.length > 0 ? (
+            <section>
+              <SectionTitle>Added in this Session ({items.length})</SectionTitle>
+              <SessionList items={items} />
+            </section>
+          ) : (
+            <div className="hidden xl:block rounded-[20px] border border-dashed border-ra-line-strong p-5 text-center text-[13.5px] text-ra-stone">
+              Items you add appear here, newest first, so you can see the whole delivery as you go.
+            </div>
+          )
+        }
+      >
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -321,28 +336,8 @@ export default function RapidAddStockPage() {
           </Button>
         </div>
       </form>
+      </TwoColumn>
 
-      {items.length > 0 && (
-        <section className="mt-6">
-          <SectionTitle>Added in this Session ({items.length})</SectionTitle>
-          <ul className="rounded-[18px] bg-ra-card border border-ra-line overflow-hidden">
-            {items.map((i) => (
-              <li key={i.id} className="flex items-center gap-3 px-4 py-3 border-b border-ra-line-soft last:border-0">
-                <span className="flex-1 min-w-0">
-                  <span className="block text-[15px] font-medium truncate">{i.name}</span>
-                  <span className="block text-[12.5px] text-ra-stone truncate ra-num">
-                    {i.categoryName || "General"} · {i.quantity} {i.unit} · Sell: {naira(i.sellingPrice)}
-                    {i.costPrice > 0 ? ` · Cost: ${naira(i.costPrice)}` : ""} · {i.time}
-                  </span>
-                </span>
-                <Badge tone="success">
-                  +{i.quantity} {i.unit}
-                </Badge>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
 
       {scanning && <BarcodeScanner onClose={() => setScanning(false)} onScan={(c) => setBarcode(c)} />}
       {leaving && (
@@ -357,5 +352,26 @@ export default function RapidAddStockPage() {
         />
       )}
     </div>
+  );
+}
+
+function SessionList({ items }: { items: SessionItem[] }) {
+  return (
+    <ul className="rounded-[18px] bg-ra-card border border-ra-line overflow-hidden xl:max-h-[calc(100dvh-180px)] xl:overflow-y-auto">
+      {items.map((i) => (
+        <li key={i.id} className="flex items-center gap-3 px-4 py-3 border-b border-ra-line-soft last:border-0">
+          <span className="flex-1 min-w-0">
+            <span className="block text-[15px] font-medium truncate">{i.name}</span>
+            <span className="block text-[12.5px] text-ra-stone truncate ra-num">
+              {i.categoryName || "General"} · {i.quantity} {i.unit} · Sell: {naira(i.sellingPrice)}
+              {i.costPrice > 0 ? ` · Cost: ${naira(i.costPrice)}` : ""} · {i.time}
+            </span>
+          </span>
+          <Badge tone="success">
+            +{i.quantity} {i.unit}
+          </Badge>
+        </li>
+      ))}
+    </ul>
   );
 }

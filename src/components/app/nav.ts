@@ -9,6 +9,7 @@ export const SIDEBAR: NavItem[] = [
   { href: "/app/stock", label: "Stock", icon: "box", activeIcon: "box-fill" },
   { href: "/app/debts", label: "Debts", icon: "credit-card", activeIcon: "credit-card-fill" },
   { href: "/app/expenses", label: "Expenses", icon: "minus-circle", activeIcon: "minus-circle-fill" },
+  { href: "/app/market-list", label: "Market list", icon: "shopping-cart", activeIcon: "shopping-cart" },
   { href: "/app/analytics", label: "Analytics", icon: "bar-chart", activeIcon: "bar-chart", owner: true },
   { href: "/app/balance", label: "Daily balance", icon: "sliders", activeIcon: "sliders" },
   { href: "/app/customers", label: "Customers", icon: "users", activeIcon: "users" },

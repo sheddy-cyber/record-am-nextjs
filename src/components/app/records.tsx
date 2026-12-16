@@ -79,7 +79,9 @@ export function ActivityRow({
   const lines = itemLines(a, d);
   const discount = num(a.discount_amount);
   return (
-    <li className="border-b border-ra-line-soft last:border-0" id={`activity-${a.kind}-${a.id}`}>
+    // The extra columns follow the list's own width (container queries), so a
+    // narrow list beside a side panel keeps the compact row.
+    <li className="@container border-b border-ra-line-soft last:border-0" id={`activity-${a.kind}-${a.id}`}>
       <button
         type="button"
         onClick={() => (select ? !select.disabled && select.onToggle() : setOpen((o) => !o))}
@@ -107,18 +109,24 @@ export function ActivityRow({
             {timeOf(a.created_at)}
           </span>
         </span>
-        <span className="text-right shrink-0 max-w-[50%]">
+        {/* Wide screens: how it was paid and who recorded it, as columns. */}
+        <span className="hidden @[720px]:block w-[170px] shrink-0 text-[13px] text-ra-graphite truncate">{d.method}</span>
+        <span className="hidden @[900px]:block w-[140px] shrink-0 text-[13px] text-ra-stone truncate">{a.sold_by_name ?? ""}</span>
+        <span className="text-right shrink-0 max-w-[50%] @[720px]:w-[150px]">
           <span className={`block text-[15px] font-semibold ra-num ${d.repayment ? "text-ra-green-text" : ""}`}>
             {d.repayment ? "+" : ""}
             {naira(d.display)}
           </span>
           <span className={`block mt-0.5 text-[12.5px] truncate ${a.pending ? "text-ra-amber-text" : d.owed > 0 ? "text-ra-red-text" : "text-ra-stone"}`}>
-            {a.pending ? "Not synced" : d.owed > 0 ? `Owes ${naira(d.owed)}` : d.forgiven ? forgivenLabel(a.notes) : d.method}
+            {a.pending ? "Not synced" : d.owed > 0 ? `Owes ${naira(d.owed)}` : d.forgiven ? forgivenLabel(a.notes) : <>
+                <span className="@[720px]:hidden">{d.method}</span>
+                <span className="hidden @[720px]:inline">{d.repayment ? "Debt payment" : "Paid"}</span>
+              </>}
           </span>
         </span>
       </button>
       {open && !select && (
-        <div className="px-4 pb-4 pl-[66px] text-[14px] text-ra-graphite">
+        <div className="px-4 pb-4 pl-[66px] text-[14px] text-ra-graphite @[720px]:grid @[720px]:grid-cols-[minmax(0,320px)_minmax(0,1fr)] @[720px]:gap-6 @[720px]:items-start">
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[13px] mb-2.5">
             <dt className="text-ra-stone">Payment</dt>
             <dd className="text-right font-medium text-ra-ink">{d.method}</dd>
@@ -178,7 +186,9 @@ export function ActivityRow({
           ) : (
             <p className="text-[13px] text-ra-stone">No item details available.</p>
           )}
-          <SaleActions a={a} />
+          <div className="@[720px]:col-span-2">
+            <SaleActions a={a} />
+          </div>
         </div>
       )}
     </li>

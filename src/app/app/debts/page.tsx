@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/app/Page";
 import { LoadError, SavedCopyNote } from "@/components/app/records";
 import Sheet from "@/components/app/Sheet";
 import Avatar from "@/components/app/Avatar";
-import { AccountTotal, RecordsEmpty, SearchBox, SectionNote, StatStrip } from "@/components/app/summary";
+import { AccountTotal, ListColumns, RecordsEmpty, SearchBox, SectionNote, StatStrip, SummaryBand, Toolbar } from "@/components/app/summary";
 import { showToast } from "@/components/app/Toast";
 import Icon, { type IconName } from "@/components/ra/Icon";
 import { Badge, Button, ButtonLink } from "@/components/ra/ui";
@@ -27,6 +27,10 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "due_soon", label: "Due soon" },
   { key: "partial", label: "Part paid" },
 ];
+
+// Wide screens: customer, status, owed at first, paid, balance (and the payment button outside the row).
+const COLS = "grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_120px_110px_120px_162px] !pr-0";
+const COLS_ROW = "xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_120px_110px_120px]";
 
 const longDate = (d: Date) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(d);
 const wholeDays = (a: Date, b: Date) => Math.trunc((a.getTime() - b.getTime()) / 86_400_000);
@@ -145,7 +149,7 @@ export default function DebtsPage() {
       {loaded.error && !debts && <LoadError message="Couldn't load debts." onRetry={loaded.reload} />}
       <SavedCopyNote at={loaded.savedAt} />
 
-      <div className="max-w-[760px]">
+      <div>
         {!debts ? (
           !loaded.error && <p className="text-[14px] text-ra-stone">Loading debts…</p>
         ) : debts.length === 0 ? (
@@ -163,21 +167,26 @@ export default function DebtsPage() {
           </div>
         ) : (
           <>
-            <AccountTotal label="Owed to you" amount={total} note={`Across ${debts.length} ${debts.length === 1 ? "debt" : "debts"}`} />
-            <StatStrip
-              className="mt-[18px]"
-              stats={[
-                { label: "Overdue", value: naira(summary.overdue), tone: summary.overdue > 0 ? "danger" : undefined },
-                { label: "Due this week", value: naira(summary.dueSoon) },
-                { label: "Part paid", value: String(summary.partial) },
-              ]}
+            <SummaryBand
+              total={<AccountTotal label="Owed to you" amount={total} note={`Across ${debts.length} ${debts.length === 1 ? "debt" : "debts"}`} />}
+              stats={
+                <StatStrip
+                  stats={[
+                    { label: "Overdue", value: naira(summary.overdue), tone: summary.overdue > 0 ? "danger" : undefined },
+                    { label: "Due this week", value: naira(summary.dueSoon) },
+                    { label: "Part paid", value: String(summary.partial) },
+                  ]}
+                />
+              }
             />
-            <SearchBox value={search} onChange={setSearch} placeholder="Search name, phone or note" className="mt-5 mb-3" />
-            <PillRow label="Show" className="mb-3.5">
-              {FILTERS.map((f) => (
-                <Pill key={f.key} label={f.label} active={filter === f.key} onClick={() => setFilter(f.key)} />
-              ))}
-            </PillRow>
+            <Toolbar className="mt-6 mb-4">
+              <SearchBox value={search} onChange={setSearch} placeholder="Search name, phone or note" className="xl:max-w-[420px]" />
+              <PillRow label="Show">
+                {FILTERS.map((f) => (
+                  <Pill key={f.key} label={f.label} active={filter === f.key} onClick={() => setFilter(f.key)} />
+                ))}
+              </PillRow>
+            </Toolbar>
 
             {listed.length === 0 ? (
               <RecordsEmpty
@@ -199,38 +208,60 @@ export default function DebtsPage() {
               />
             ) : (
               <>
-                <ul className="rounded-[18px] bg-ra-card border border-ra-line overflow-hidden">
-                  {listed.map((d) => {
-                    const status = statusOf(d);
-                    return (
-                      <li key={d.id} className="border-b border-ra-line-soft last:border-0">
-                        <button
-                          type="button"
-                          onClick={() => setSelected(d)}
-                          onContextMenu={(e) => {
-                            e.preventDefault();
-                            setDeciding(d);
-                          }}
-                          aria-label={`${d.customer_name}, owes ${naira(d.balance)}. ${status.text}`}
-                          className="w-full flex items-center gap-3 px-3.5 py-3 text-left hover:bg-ra-wash"
-                        >
-                          <Avatar name={d.customer_name} size={38} />
-                          <span className="flex-1 min-w-0">
-                            <span className="block text-[15px] font-medium truncate">{d.customer_name}</span>
-                            <span className={`block text-[12.5px] truncate ${status.cls}`}>{status.text}</span>
-                          </span>
-                          <span className="text-right shrink-0">
-                            <span className="block text-[15px] font-semibold ra-num">{naira(d.balance)}</span>
-                            <span className="block text-[12.5px] text-ra-stone ra-num">
-                              {d.pending ? <Badge tone="warning">Not synced</Badge> : isPartial(d) ? `of ${naira(d.original_amount)}` : "Not paid yet"}
+                <div className="rounded-[18px] bg-ra-card border border-ra-line overflow-hidden">
+                  <ListColumns
+                    className={COLS}
+                    columns={[{ label: "Customer" }, { label: "Status" }, { label: "Owed at first", align: "right" }, { label: "Paid", align: "right" }, { label: "Balance", align: "right" }, { label: "" }]}
+                  />
+                  <ul>
+                    {listed.map((d) => {
+                      const status = statusOf(d);
+                      return (
+                        <li key={d.id} className="border-b border-ra-line-soft last:border-0 flex items-stretch hover:bg-ra-wash">
+                          <button
+                            type="button"
+                            onClick={() => setSelected(d)}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              setDeciding(d);
+                            }}
+                            aria-label={`${d.customer_name}, owes ${naira(d.balance)}. ${status.text}`}
+                            className={`flex-1 min-w-0 flex items-center gap-3 px-3.5 xl:pl-4 xl:pr-3 py-3 text-left xl:grid ${COLS_ROW}`}
+                          >
+                            <span className="flex items-center gap-3 min-w-0 flex-1">
+                              <Avatar name={d.customer_name} size={38} />
+                              <span className="min-w-0">
+                                <span className="block text-[15px] font-medium truncate">{d.customer_name}</span>
+                                <span className={`block text-[12.5px] truncate xl:hidden ${status.cls}`}>{status.text}</span>
+                                <span className="hidden xl:block text-[12.5px] text-ra-stone truncate">{d.customer_phone || (d.sale_id ? "From a sale" : "Recorded debt")}</span>
+                              </span>
                             </span>
+                            <span className={`hidden xl:block text-[13.5px] truncate ${status.cls}`}>
+                              {d.pending ? <Badge tone="warning">Not synced</Badge> : status.text}
+                            </span>
+                            <span className="hidden xl:block text-right text-[14px] ra-num text-ra-graphite">{naira(d.original_amount)}</span>
+                            <span className="hidden xl:block text-right text-[14px] ra-num text-ra-graphite">{Number(d.amount_paid) > 0 ? naira(d.amount_paid) : "—"}</span>
+                            <span className="text-right shrink-0">
+                              <span className="block text-[15px] font-semibold ra-num">{naira(d.balance)}</span>
+                              <span className="block text-[12.5px] text-ra-stone ra-num xl:hidden">
+                                {d.pending ? <Badge tone="warning">Not synced</Badge> : isPartial(d) ? `of ${naira(d.original_amount)}` : "Not paid yet"}
+                              </span>
+                            </span>
+                          </button>
+                          <span className="hidden xl:flex w-[162px] shrink-0 items-center justify-end pr-3">
+                            <ButtonLink href={`/app/debts/pay?id=${encodeURIComponent(d.id)}`} size="sm" variant="tinted" icon="cash">
+                              Record payment
+                            </ButtonLink>
                           </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-                <SectionNote className="text-center">Tap a debt to record a payment or send a reminder.</SectionNote>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+                <SectionNote className="text-center">
+                  <span className="xl:hidden">Tap a debt to record a payment or send a reminder.</span>
+                  <span className="hidden xl:inline">Click a debt for reminders, the customer, or to forgive or delete it. Right-click for forgive or delete.</span>
+                </SectionNote>
               </>
             )}
           </>

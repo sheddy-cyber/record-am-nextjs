@@ -47,7 +47,7 @@ export function Pill({
 /** A row of pills that scrolls sideways on narrow screens. */
 export function PillRow({ children, className = "", label }: { children: React.ReactNode; className?: string; label?: string }) {
   return (
-    <div role="group" aria-label={label} className={`ra-no-scrollbar flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 ${className}`}>
+    <div role="group" aria-label={label} className={`ra-no-scrollbar flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 xl:flex-wrap xl:overflow-visible ${className}`}>
       {children}
     </div>
   );

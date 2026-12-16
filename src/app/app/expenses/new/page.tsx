@@ -9,6 +9,9 @@ import { EXPENSE_PAYMENT_METHODS } from "@/components/app/expenseMeta";
 import { MoneyInput } from "@/components/app/fields";
 import { useQueryParam } from "@/components/app/People";
 import Sheet from "@/components/app/Sheet";
+import { Panel, TwoColumn } from "@/components/app/Page";
+import { IconBox } from "@/components/app/summary";
+import { expenseCategoryMeta } from "@/components/app/expenseMeta";
 import { showToast } from "@/components/app/Toast";
 import Icon from "@/components/ra/Icon";
 import { Button, Field, Notice, TextInput, inputClass } from "@/components/ra/ui";
@@ -113,7 +116,7 @@ export default function ExpenseFormPage() {
   }
 
   return (
-    <div className="max-w-[560px]">
+    <div className="max-w-[1040px]">
       <div className="flex items-center gap-3 mb-6">
         <Link href="/app/expenses" aria-label="Back to expenses" className="w-10 h-10 -ml-2 inline-flex items-center justify-center rounded-[12px] hover:bg-ra-wash">
           <Icon name="arrow-left" size={22} />
@@ -126,6 +129,7 @@ export default function ExpenseFormPage() {
       {notYours ? (
         <Notice tone="warning">You can only view or edit expenses that you recorded.</Notice>
       ) : (
+        <TwoColumn aside={<ExpensePreview category={category} description={description} amount={amount} method={method} date={date} />}>
         <form onSubmit={save} className="rounded-[22px] bg-ra-card border border-ra-line p-4 sm:p-6 flex flex-col gap-4">
           <Field id="ec" label="Category" required className="mb-0">
             <select id="ec" value={category} onChange={(e) => setCategory(e.target.value)} className={inputClass}>
@@ -172,6 +176,7 @@ export default function ExpenseFormPage() {
             )}
           </div>
         </form>
+        </TwoColumn>
       )}
 
       {deleting && editing && (
@@ -190,5 +195,27 @@ export default function ExpenseFormPage() {
         </Sheet>
       )}
     </div>
+  );
+}
+
+/** Wide screens: the expense as it will be saved, as the list will show it. */
+function ExpensePreview({ category, description, amount, method, date }: { category: string; description: string; amount: string; method: string; date: string }) {
+  const meta = expenseCategoryMeta(category);
+  const value = parseFloat(amount.replace(/,/g, "")) || 0;
+  const when = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "short", year: "numeric" }).format(new Date(`${date}T00:00`)) : "—";
+  return (
+    <Panel title="You're recording" className="hidden xl:block">
+      <div className="flex items-center gap-3">
+        <IconBox icon={meta.icon} tint={meta.tint} size={44} glyph={20} />
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] font-medium truncate">{description.trim() || meta.label}</p>
+          <p className="text-[12.5px] text-ra-stone truncate">
+            {meta.label} · {EXPENSE_PAYMENT_METHODS.find((m) => m.value === method)?.label ?? method}
+          </p>
+        </div>
+      </div>
+      <p className="text-[32px] font-semibold tracking-[-1px] ra-num mt-4">{naira(value)}</p>
+      <p className="text-[13px] text-ra-stone">{when}</p>
+    </Panel>
   );
 }

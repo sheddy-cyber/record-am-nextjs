@@ -1,10 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
 import { Segmented } from "@/components/app/fields";
-import { PageHeader } from "@/components/app/Page";
+import { PageHeader, Panel, TwoColumn } from "@/components/app/Page";
 import { LoadError, SavedCopyNote } from "@/components/app/records";
 import Sheet from "@/components/app/Sheet";
 import { AccountTotal, RecordsEmpty, SearchBox, SectionNote, StatStrip } from "@/components/app/summary";
@@ -120,7 +120,7 @@ export default function MarketListPage() {
         title="Market list"
         subtitle="What customers asked you to stock"
         actions={
-          <Button icon="plus" onClick={() => setAdding("")}>
+          <Button icon="plus" onClick={() => setAdding("")} className="xl:hidden">
             Add
           </Button>
         }
@@ -128,7 +128,11 @@ export default function MarketListPage() {
       {list.error && !requests && <LoadError message="Couldn't load your market list." onRetry={list.reload} />}
       <SavedCopyNote at={list.savedAt} />
 
-      <div className="max-w-[760px]">
+      <TwoColumn
+        asideFirst
+        aside={
+          <>
+            <div className="xl:rounded-[20px] xl:bg-ra-card xl:border xl:border-ra-line xl:p-5">
         <AccountTotal
           label="To buy"
           display={`${stats.pendingCount} ${stats.pendingCount === 1 ? "item" : "items"}`}
@@ -150,7 +154,14 @@ export default function MarketListPage() {
           ]}
         />
 
-        <SearchBox value={search} onChange={setSearch} placeholder="Search item, customer or note" className="mt-5 mb-3" />
+            </div>
+            <Panel title="Add to market list" className="hidden xl:block">
+              <AddRequestForm />
+            </Panel>
+          </>
+        }
+      >
+        <SearchBox value={search} onChange={setSearch} placeholder="Search item, customer or note" className="mb-3" />
         <div className="mb-4">
           <Segmented
             label="Show"
@@ -212,7 +223,7 @@ export default function MarketListPage() {
             <SectionNote>Tick the circle when you&apos;ve bought it. Tap a request to contact the customer or add it to stock.</SectionNote>
           </>
         )}
-      </div>
+      </TwoColumn>
 
       {selected && (
         <Sheet title={selected.item_name} onClose={() => setSelected(null)}>
@@ -316,6 +327,16 @@ function ActionRow({ icon, title, subtitle, onClick, href, danger }: { icon: Ico
 }
 
 function AddRequest({ initialItem, onClose }: { initialItem: string; onClose: () => void }) {
+  return (
+    <Sheet title="Add to market list" onClose={onClose}>
+      <p className="text-[14px] text-ra-graphite -mt-3 mb-4">Something a customer asked for</p>
+      <AddRequestForm initialItem={initialItem} onSaved={onClose} autoFocus />
+    </Sheet>
+  );
+}
+
+/** The add form: in a sheet on phones, always open in the side panel on wide screens. */
+function AddRequestForm({ initialItem = "", onSaved, autoFocus }: { initialItem?: string; onSaved?: () => void; autoFocus?: boolean }) {
   const b = useBusiness();
   const toast = useToast();
   const [item, setItem] = useState(initialItem);
@@ -325,6 +346,7 @@ function AddRequest({ initialItem, onClose }: { initialItem: string; onClose: ()
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const id = useId();
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -345,37 +367,40 @@ function AddRequest({ initialItem, onClose }: { initialItem: string; onClose: ()
       });
       if ((await submitBatch(batch, { userId: b.userId, businessId: b.business.id, branchId: b.branch.id })) === "synced")
         toast.show("Added to your market list", `"${batch.request.item_name}" has been noted down.`);
-      onClose();
+      setItem("");
+      setQuantity("");
+      setCustomer("");
+      setPhone("");
+      setNotes("");
+      onSaved?.();
     } catch (err) {
       setError(dbMessage(err as { message?: string }, "Please try again."));
+    } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Sheet title="Add to market list" onClose={onClose}>
-      <p className="text-[14px] text-ra-graphite -mt-3 mb-4">Something a customer asked for</p>
-      <form onSubmit={save}>
-        <Field id="mi" label="Item" required>
-          <TextInput id="mi" value={item} onChange={(e) => setItem(e.target.value)} autoFocus placeholder="e.g. Peak Milk 400g, size 43 shoe" />
-        </Field>
-        <Field id="mq" label="How many (optional)">
-          <TextInput id="mq" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="e.g. 2 packs, 5 cartons" />
-        </Field>
-        <Field id="mc" label="Customer name (optional)">
-          <TextInput id="mc" value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="e.g. Mama Chinedu" />
-        </Field>
-        <Field id="mp" label="Customer phone (optional)">
-          <TextInput id="mp" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="So you can tell them when it's in" />
-        </Field>
-        <Field id="mn" label="Note (optional)">
-          <TextInput id="mn" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Blue only, prefers Dutch brand" />
-        </Field>
-        {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
-        <Button type="submit" full loading={busy}>
-          Save
-        </Button>
-      </form>
-    </Sheet>
+    <form onSubmit={save}>
+      <Field id={`${id}-i`} label="Item" required>
+        <TextInput id={`${id}-i`} value={item} onChange={(e) => setItem(e.target.value)} autoFocus={autoFocus} placeholder="e.g. Peak Milk 400g, size 43 shoe" />
+      </Field>
+      <Field id={`${id}-q`} label="How many (optional)">
+        <TextInput id={`${id}-q`} value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="e.g. 2 packs, 5 cartons" />
+      </Field>
+      <Field id={`${id}-c`} label="Customer name (optional)">
+        <TextInput id={`${id}-c`} value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="e.g. Mama Chinedu" />
+      </Field>
+      <Field id={`${id}-p`} label="Customer phone (optional)">
+        <TextInput id={`${id}-p`} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="So you can tell them when it's in" />
+      </Field>
+      <Field id={`${id}-n`} label="Note (optional)">
+        <TextInput id={`${id}-n`} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Blue only, prefers Dutch brand" />
+      </Field>
+      {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
+      <Button type="submit" full loading={busy}>
+        Save
+      </Button>
+    </form>
   );
 }

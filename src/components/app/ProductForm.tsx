@@ -43,7 +43,7 @@ export function SectionTitle({ children }: { children: React.ReactNode }) {
 }
 
 function Card({ children }: { children: React.ReactNode }) {
-  return <div className="rounded-[18px] bg-ra-card border border-ra-line p-4 flex flex-col gap-3.5">{children}</div>;
+  return <div className="@container rounded-[18px] bg-ra-card border border-ra-line p-4 flex flex-col gap-3.5">{children}</div>;
 }
 
 function Switch({ label, description, value, onChange }: { label: string; description?: string; value: boolean; onChange: (v: boolean) => void }) {
@@ -362,15 +362,17 @@ export function ProductFields(p: {
     <section>
       <SectionTitle>{p.qtyFirst ? "Incoming stock" : "Stock"}</SectionTitle>
       <Card>
-        <Field id="pf-qty" label={p.qtyLabel} hint={p.qtyHint} className="mb-0">
-          <input id="pf-qty" inputMode="decimal" value={p.qty} onChange={(e) => p.onQty(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="0" autoFocus={p.qtyFirst} className={`${inputClass} ra-num`} />
-        </Field>
-        {p.qtyExtra}
-        {!p.qtyFirst && (
-          <Field id="pf-reorder" label="Reorder Alert Level" hint="You'll receive a low-stock alert when quantity reaches this number." className="mb-0">
-            <input id="pf-reorder" inputMode="decimal" value={p.reorder} onChange={(e) => p.onReorder(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="5" className={`${inputClass} ra-num`} />
+        <div className={`flex flex-col gap-3.5 ${p.qtyFirst ? "" : "@[520px]:grid @[520px]:grid-cols-2 @[520px]:gap-4"}`}>
+          <Field id="pf-qty" label={p.qtyLabel} hint={p.qtyHint} className="mb-0">
+            <input id="pf-qty" inputMode="decimal" value={p.qty} onChange={(e) => p.onQty(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="0" autoFocus={p.qtyFirst} className={`${inputClass} ra-num`} />
           </Field>
-        )}
+          {!p.qtyFirst && (
+            <Field id="pf-reorder" label="Reorder Alert Level" hint="You'll receive a low-stock alert when quantity reaches this number." className="mb-0">
+              <input id="pf-reorder" inputMode="decimal" value={p.reorder} onChange={(e) => p.onReorder(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="5" className={`${inputClass} ra-num`} />
+            </Field>
+          )}
+        </div>
+        {p.qtyExtra}
       </Card>
     </section>
   ) : null;
@@ -383,22 +385,24 @@ export function ProductFields(p: {
           <Field id="pf-name" label="Product or Service Name" required className="mb-0">
             <TextInput id="pf-name" value={p.name} onChange={(e) => p.onName(e.target.value)} maxLength={120} placeholder="e.g. Indomie Noodles, Haircut" />
           </Field>
-          <Field id="pf-unit" label="Unit of Measurement" required className="mb-0">
-            <select id="pf-unit" value={selectedUnit} onChange={(e) => p.onUnit(e.target.value === CUSTOM_UNIT ? "" : e.target.value)} className={inputClass}>
-              {PRODUCT_UNITS.map((u) => (
-                <option key={u.value} value={u.value}>
-                  {u.label}
-                </option>
-              ))}
-              <option value={CUSTOM_UNIT}>Custom unit</option>
-            </select>
-          </Field>
+          <div className="flex flex-col gap-3.5 @[520px]:grid @[520px]:grid-cols-2 @[520px]:gap-4">
+            <Field id="pf-unit" label="Unit of Measurement" required className="mb-0">
+              <select id="pf-unit" value={selectedUnit} onChange={(e) => p.onUnit(e.target.value === CUSTOM_UNIT ? "" : e.target.value)} className={inputClass}>
+                {PRODUCT_UNITS.map((u) => (
+                  <option key={u.value} value={u.value}>
+                    {u.label}
+                  </option>
+                ))}
+                <option value={CUSTOM_UNIT}>Custom unit</option>
+              </select>
+            </Field>
+            <CategoryPicker categoryId={p.categoryId} onSelect={p.onCategory} />
+          </div>
           {selectedUnit === CUSTOM_UNIT && (
             <Field id="pf-cu" label="Custom Unit Name" required hint="This unit will be saved with the product." className="mb-0">
               <TextInput id="pf-cu" value={p.unit} onChange={(e) => p.onUnit(e.target.value)} maxLength={30} placeholder="e.g. crate, bundle, plate" />
             </Field>
           )}
-          <CategoryPicker categoryId={p.categoryId} onSelect={p.onCategory} />
           {p.onBarcode && (
             <Field id="pf-bc" label="Barcode / SKU (Optional)" className="mb-0">
               <div className="relative">
@@ -417,22 +421,48 @@ export function ProductFields(p: {
       <section>
         <SectionTitle>Pricing</SectionTitle>
         <Card>
-          {p.canSetCost && (
-            <>
+          <div className={`flex flex-col gap-3.5 ${p.canSetCost ? "@[520px]:grid @[520px]:grid-cols-2 @[520px]:gap-4" : ""}`}>
+            {p.canSetCost && (
               <Field id="pf-cost" label={p.costLabel ?? `Cost Price per ${cleanUnit}`} className="mb-0">
                 <MoneyInput id="pf-cost" value={p.cost} onChange={p.onCost} />
               </Field>
-              {p.costExtra}
-            </>
-          )}
-          <Field id="pf-sell" label={`Selling Price per ${cleanUnit}`} required className="mb-0">
-            <MoneyInput id="pf-sell" value={p.selling} onChange={p.onSelling} />
-          </Field>
+            )}
+            <Field id="pf-sell" label={`Selling Price per ${cleanUnit}`} required className="mb-0">
+              <MoneyInput id="pf-sell" value={p.selling} onChange={p.onSelling} />
+            </Field>
+          </div>
+          {p.canSetCost && p.costExtra}
           {p.sellingExtra}
         </Card>
       </section>
       {!p.qtyFirst ? stock : null}
     </div>
+  );
+}
+
+/** Wide screens: the product as Stock and sales will show it, with its margin. */
+export function ProductPreview({ name, unit, selling, cost, qty, isService, className = "" }: { name: string; unit: string; selling: string; cost?: string; qty?: string; isService: boolean; className?: string }) {
+  const sell = parseFloat(selling) || 0;
+  const c = parseFloat(cost ?? "") || 0;
+  const q = parseFloat(qty ?? "") || 0;
+  const u = unit.trim() || "unit";
+  return (
+    <section className={`rounded-[20px] bg-ra-card border border-ra-line p-4 ${className}`}>
+      <h2 className="text-[13px] font-semibold uppercase tracking-[0.6px] text-ra-stone mb-3">Preview</h2>
+      <p className="text-[17px] font-semibold tracking-[-0.3px] truncate">{name.trim() || "New product"}</p>
+      <p className="text-[13px] text-ra-stone">{isService ? "Service" : `Sold per ${u}`}</p>
+      <p className="text-[30px] font-semibold tracking-[-1px] ra-num mt-3">
+        {naira(sell)}
+        <span className="text-[14px] font-normal text-ra-stone tracking-normal"> / {u}</span>
+      </p>
+      {cost !== undefined && cost !== "" && <div className="mt-3"><MarginLine cost={c} selling={sell} isService={isService} /></div>}
+      {!isService && q > 0 && (
+        <p className="mt-3 text-[13.5px] text-ra-graphite ra-num">
+          Opening stock: <strong className="text-ra-ink">{count(q)} {u}</strong>
+          {c > 0 ? ` · worth ${naira(c * q)} at cost` : ""}
+        </p>
+      )}
+    </section>
   );
 }
 

@@ -33,7 +33,7 @@ export default function SettingsPage() {
   return (
     <>
       <PageHeader title="Business settings" subtitle={`${b.business.name} · ${b.branch.name}`} />
-      <div className="max-w-[640px] flex flex-col gap-5">
+      <div className="max-w-[640px] flex flex-col gap-5 xl:max-w-none xl:block xl:columns-2 xl:gap-6 xl:[&>*]:break-inside-avoid xl:[&>*]:mb-6">
         <LogoCard />
         <InfoCard />
         <BranchesCard />

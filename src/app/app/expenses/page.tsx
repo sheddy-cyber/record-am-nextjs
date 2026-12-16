@@ -5,7 +5,7 @@ import { useDeferredValue, useMemo, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
 import { DateRangeFilter } from "@/components/app/DateRangeFilter";
 import { expenseCategoryMeta, EXPENSE_PAYMENT_METHODS } from "@/components/app/expenseMeta";
-import { PageHeader } from "@/components/app/Page";
+import { PageHeader, Panel, TwoColumn } from "@/components/app/Page";
 import { LoadError, SavedCopyNote } from "@/components/app/records";
 import Sheet from "@/components/app/Sheet";
 import { AccountTotal, DayHeader, FilterButton, IconBox, RecordGroup, RecordRow, RecordsEmpty, SearchBox, SectionNote, StatStrip, dayHeading } from "@/components/app/summary";
@@ -56,6 +56,13 @@ export default function ExpensesPage() {
     return best ? expenseCategoryMeta(best).label : "—";
   }, [shown]);
 
+  // Wide screens: what each category took, largest first.
+  const byCategory = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const e of shown) totals.set(e.category, (totals.get(e.category) ?? 0) + (Number(e.amount) || 0));
+    return [...totals.entries()].map(([category, amount]) => ({ category, amount })).sort((x, y) => y.amount - x.amount);
+  }, [shown]);
+
   const days = useMemo(() => {
     const map = new Map<string, ShownExpense[]>();
     for (const e of shown) {
@@ -93,24 +100,55 @@ export default function ExpensesPage() {
       {!all ? (
         !list.error && <p className="text-[14px] text-ra-stone">Loading expenses…</p>
       ) : (
-        <div className="max-w-[760px]">
-          <AccountTotal
-            label={`Spent ${phrase === "yet" ? "in total" : phrase}`}
-            amount={total}
-            note={`${shown.length} ${shown.length === 1 ? "expense" : "expenses"}${ownerOrManager ? "" : " recorded by you"}${category !== "all" ? ` in ${categoryLabel}` : ""}`}
-          />
-          {shown.length > 0 && (
-            <StatStrip
-              className="mt-[18px]"
-              stats={[
-                { label: "Average", value: naira(Math.round(total / shown.length)) },
-                { label: "Largest", value: naira(largest) },
-                { label: "Most on", value: topCategory },
-              ]}
-            />
-          )}
-
-          <div className="flex gap-2.5 mt-5 mb-3">
+        <TwoColumn
+          asideFirst
+          width={400}
+          aside={
+            <>
+              <div className="xl:rounded-[20px] xl:bg-ra-card xl:border xl:border-ra-line xl:p-5">
+                <AccountTotal
+                  label={`Spent ${phrase === "yet" ? "in total" : phrase}`}
+                  amount={total}
+                  note={`${shown.length} ${shown.length === 1 ? "expense" : "expenses"}${ownerOrManager ? "" : " recorded by you"}${category !== "all" ? ` in ${categoryLabel}` : ""}`}
+                />
+                {shown.length > 0 && (
+                  <StatStrip
+                    className="mt-[18px]"
+                    stats={[
+                      { label: "Average", value: naira(Math.round(total / shown.length)) },
+                      { label: "Largest", value: naira(largest) },
+                      { label: "Most on", value: topCategory },
+                    ]}
+                  />
+                )}
+              </div>
+              {byCategory.length > 0 && (
+                <Panel title="Where it went" className="hidden xl:block">
+                  <ul className="flex flex-col gap-3">
+                    {byCategory.map((c) => {
+                      const meta = expenseCategoryMeta(c.category);
+                      return (
+                        <li key={c.category}>
+                          <button type="button" onClick={() => setCategory(category === c.category ? "all" : c.category)} className="w-full text-left group">
+                            <span className="flex items-center gap-2.5 mb-1.5">
+                              <IconBox icon={meta.icon} tint={meta.tint} size={28} glyph={14} />
+                              <span className={`flex-1 text-[14px] truncate ${category === c.category ? "font-semibold" : ""} group-hover:underline underline-offset-2`}>{meta.label}</span>
+                              <span className="text-[13.5px] font-semibold ra-num">{naira(c.amount)}</span>
+                            </span>
+                            <span className="block h-1.5 rounded-full bg-ra-paper-deep overflow-hidden">
+                              <span className="block h-full rounded-full bg-ra-brand" style={{ width: `${Math.max(3, (c.amount / byCategory[0].amount) * 100)}%` }} />
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </Panel>
+              )}
+            </>
+          }
+        >
+          <div className="flex gap-2.5 mb-3">
             <SearchBox value={search} onChange={setSearch} placeholder="Search note, category or amount" />
             <FilterButton active={category !== "all"} onClick={() => setChoosing(true)} label={`Category: ${categoryLabel}`} />
           </div>
@@ -173,7 +211,7 @@ export default function ExpensesPage() {
               <SectionNote className="text-center">Tap an expense to edit or delete it.</SectionNote>
             </>
           )}
-        </div>
+        </TwoColumn>
       )}
 
       {choosing && (
