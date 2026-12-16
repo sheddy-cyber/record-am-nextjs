@@ -173,14 +173,74 @@ body:has(.ra-app) { background: var(--ra-paper); color: var(--ra-ink); }
   color: var(--ra-ink);
   background: var(--ra-card);
 }
+/* Tailwind 4 gives buttons the arrow cursor. Anything you can click shows the hand, as links do;
+   a cursor-* class on an element still wins. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary,
+  select:not(:disabled),
+  input:is([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [type="submit"], [type="button"], [type="reset"]):not(:disabled),
+  label:has(input:is([type="checkbox"], [type="radio"], [type="file"]):not(:disabled)) {
+    cursor: pointer;
+  }
+  button:disabled { cursor: not-allowed; }
+}
 /* Rows of chips that scroll sideways without a visible scrollbar. */
 .ra-no-scrollbar { scrollbar-width: none; }
 .ra-no-scrollbar::-webkit-scrollbar { display: none; }
 
+/* Printing prints only the paper (.ra-receipt): all of it, in the colours of the preview. */
 @media print {
+  html, body { background: #ffffff !important; overflow: visible !important; height: auto !important; }
+  /* Browsers without :has() (below) can only hide the rest of the page around the paper. */
   body * { visibility: hidden !important; }
   .ra-receipt, .ra-receipt * { visibility: visible !important; }
-  .ra-receipt { position: absolute !important; left: 0; top: 0; border: 0 !important; box-shadow: none !important; }
+  .ra-receipt { position: absolute !important; left: 0; top: 0; }
+
+  .ra-receipt {
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    /* Print the dark statement header and coloured amounts even with background graphics off. */
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .ra-receipt tr { break-inside: avoid; }
+}
+@supports selector(:has(*)) {
+  @media print {
+    /* With a pop-up open (a statement or receipt), print what's in it, not the page beneath. */
+    body:has([role="dialog"] .ra-receipt) .ra-receipt:not([role="dialog"] .ra-receipt) { display: none !important; }
+    /* Take out everything that isn't the paper or around it… */
+    body *:not(.ra-receipt, .ra-receipt *, :has(.ra-receipt)) { display: none !important; }
+    /* …and stop what's around it (the pop-up, which scrolls inside the screen's height, and the
+       page layout) from cutting it off, so a long statement runs on to as many pages as it needs. */
+    body *:has(.ra-receipt) {
+      display: block !important;
+      position: static !important;
+      overflow: visible !important;
+      width: auto !important;
+      min-width: 0 !important;
+      max-width: none !important;
+      height: auto !important;
+      min-height: 0 !important;
+      max-height: none !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      border: 0 !important;
+      background: none !important;
+      box-shadow: none !important;
+      transform: none !important;
+    }
+    .ra-receipt {
+      position: static !important;
+      overflow: visible !important;
+      min-width: 0 !important;
+      max-width: 100% !important;
+      margin: 0 auto !important;
+    }
+  }
 }
 
 /* Landing page: in-page links glide unless the visitor prefers less motion. */

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import BrandMark from "@/components/ra/BrandMark";
 import Icon from "@/components/ra/Icon";
 import { Button } from "@/components/ra/ui";
@@ -256,20 +256,21 @@ function TabBar() {
 
 function ConnectionBanner({ online }: { online: boolean }) {
   const [backOnline, setBackOnline] = useState(false);
-  const [wasOffline, setWasOffline] = useState(false);
+  // A ref, not state: changing it mustn't re-run the effect, whose clean-up would cancel the timer
+  // that hides "Back online" and leave it showing for good.
+  const wasOffline = useRef(false);
 
   useEffect(() => {
     if (!online) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setWasOffline(true);
+      wasOffline.current = true;
       return;
     }
-    if (!wasOffline) return;
+    if (!wasOffline.current) return;
+    wasOffline.current = false;
     setBackOnline(true);
-    setWasOffline(false);
     const t = setTimeout(() => setBackOnline(false), 3000);
     return () => clearTimeout(t);
-  }, [online, wasOffline]);
+  }, [online]);
 
   if (!online)
     return (

@@ -181,7 +181,7 @@ export function StatementSheet({
     <Sheet title={title} onClose={onClose} wide>
       <div className="-mx-1 overflow-x-auto">
         <div className="ra-receipt min-w-[560px] rounded-[14px] border border-ra-line overflow-hidden text-[12px]">
-          <div className="bg-[#001219] text-white px-5 py-5">
+          <div className="bg-[#001219] text-white px-5 py-5 break-inside-avoid">
             <p className="text-[18px] font-semibold">{b.business.name}</p>
             <p className="text-white/65 text-[11.5px] mt-0.5">{b.branch.name}</p>
             <p className="text-[15px] font-semibold mt-4">{title}</p>
@@ -189,7 +189,7 @@ export function StatementSheet({
             {contact ? <p className="text-white/60 text-[11px] mt-0.5">{contact}</p> : null}
             {periodLabel ? <p className="text-white/75 text-[11.5px] mt-1.5">Period: {periodLabel}</p> : null}
           </div>
-          <div className="flex border-b border-ra-line">
+          <div className="flex border-b border-ra-line break-inside-avoid">
             {metrics.map((m) => (
               <div key={m.label} className="flex-1 px-4 py-3 border-r border-ra-line last:border-0">
                 <p className="text-[9.5px] font-semibold tracking-[0.6px] uppercase text-ra-stone">{m.label}</p>
