@@ -327,6 +327,11 @@ function Stock() {
                 <Button full icon="plus" onClick={() => router.push(`/app/stock/edit?id=${found.product!.id}&restock=1`)}>
                   Restock (+ Stock)
                 </Button>
+                {b.role !== "auditor" && (found.product.is_service || stockOf(found.product) > 0) && (
+                  <Button variant="secondary" full icon="shopping-cart" onClick={() => router.push(`/app/sales/new?product=${found.product!.id}`)}>
+                    Record sale
+                  </Button>
+                )}
                 <Button variant="secondary" full onClick={() => router.push(`/app/stock/edit?id=${found.product!.id}`)}>
                   View / Edit
                 </Button>
@@ -356,7 +361,7 @@ function Stock() {
   );
 }
 
-/** The phone's product options: restock, update stock and pricing, record damage, delete. */
+/** The phone's product options: record a sale, restock, update stock and pricing, record damage, delete. */
 function ManageSheet({ product, onClose, onRestock, onDelete }: { product: Product; onClose: () => void; onRestock: () => void; onDelete: () => void }) {
   const b = useBusiness();
   const stock = branchStock(product, b.branch.id);
@@ -367,6 +372,9 @@ function ManageSheet({ product, onClose, onRestock, onDelete }: { product: Produ
         {product.is_service ? "Service" : `${count(stock)} ${product.unit} in stock at ${b.branch.name}`} · sells for {naira(product.selling_price)}
       </p>
       <div className="rounded-[16px] border border-ra-line overflow-hidden">
+        {b.role !== "auditor" && (product.is_service || stock > 0) && (
+          <ButtonRow href={`/app/sales/new?product=${product.id}`} icon="shopping-cart" label="Record sale" />
+        )}
         {!product.is_service && (
           <button type="button" className={row} onClick={onRestock}>
             <Icon name="plus" size={19} /> Restock
@@ -384,7 +392,7 @@ function ManageSheet({ product, onClose, onRestock, onDelete }: { product: Produ
   );
 }
 
-function ButtonRow({ href, icon, label }: { href: string; icon: "edit" | "alert-triangle"; label: string }) {
+function ButtonRow({ href, icon, label }: { href: string; icon: IconName; label: string }) {
   return (
     <Link href={href} className="w-full flex items-center gap-3 px-4 py-3.5 text-[15px] hover:bg-ra-wash border-b border-ra-line-soft last:border-0">
       <Icon name={icon} size={19} /> {label}

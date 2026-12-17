@@ -83,6 +83,8 @@ export default function NewSalePage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [editing, setEditing] = useState<SaleToEdit | null>(null);
   const [editProblem, setEditProblem] = useState<string | null>(null);
+  /** A product to start the cart with (/app/sales/new?product=<id>). */
+  const [prefillId, setPrefillId] = useState<string | null>(null);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const id = params.get("edit");
@@ -93,8 +95,23 @@ export default function NewSalePage() {
       setCustomerName(params.get("customer") ?? "");
       setCustomerPhone(params.get("phone") ?? "");
     }
+    // "Record sale" from a stock item starts the cart with one of it.
+    if (!id && params.get("product")) setPrefillId(params.get("product"));
   }, []);
   const productsReady = !b.productsLoading;
+  useEffect(() => {
+    if (!prefillId || !productsReady) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPrefillId(null);
+    const product = b.products.find((p) => p.id === prefillId && p.is_active);
+    if (!product) return;
+    if (!product.is_service && branchStock(product, b.branch.id) <= 0) return setError(`${product.name} is out of stock.`);
+    setLines((ls) =>
+      ls.some((l) => l.product.id === product.id)
+        ? ls
+        : [...ls, { key: crypto.randomUUID(), product, quantity: "1", unit: product.unit, unitPrice: priceFor(product, product.unit, 1), bundleSize: "1" }],
+    );
+  }, [prefillId, productsReady, b.products, b.branch.id]);
   useEffect(() => {
     if (!editId || !productsReady || editing) return;
     let copy: RevenueActivity | null = null;
