@@ -150,7 +150,7 @@ export function AccountPicker({ method, accounts, value, onChange }: { method: s
           <Icon name="plus-circle" size={18} className="text-ra-brand-text" />
         </button>
       )}
-      {adding && <AddAccountSheet initialChannel={pos ? "pos" : "transfer"} onClose={() => setAdding(false)} onSaved={(a) => onChange(a.id, a.name)} />}
+      {adding && <AddAccountSheet onClose={() => setAdding(false)} onSaved={(a) => onChange(a.id, a.name)} />}
     </div>
   );
 }
