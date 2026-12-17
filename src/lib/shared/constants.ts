@@ -44,10 +44,10 @@ export const SALE_PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
   { value: "cash", label: "Cash" },
   { value: "transfer", label: "Transfer" },
   { value: "pos", label: "POS" },
-  { value: "mobile_money", label: "Mobile money" },
   { value: "mixed", label: "Split" },
 ];
 
+/** Names for every method a record can carry, including mobile money, which is no longer offered. */
 export const PAYMENT_METHOD_LABEL: Record<string, string> = {
   cash: "Cash",
   transfer: "Transfer",

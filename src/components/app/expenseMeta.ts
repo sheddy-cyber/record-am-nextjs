@@ -31,8 +31,13 @@ export const EXPENSE_PAYMENT_METHODS = [
   { value: "cash", label: "Cash" },
   { value: "transfer", label: "Bank Transfer" },
   { value: "pos", label: "POS / Card" },
-  { value: "mobile_money", label: "Mobile Money" },
   { value: "mixed", label: "Mixed Payment" },
 ] as const;
+
+/** The name of a record's payment method, including ones no longer offered (mobile money). */
+export function expensePaymentLabel(method: string | null | undefined): string {
+  if (!method) return "";
+  return EXPENSE_PAYMENT_METHODS.find((m) => m.value === method)?.label ?? (method === "mobile_money" ? "Mobile Money" : method === "other" ? "Other" : method);
+}
 
 export const EXPENSE_CATEGORY_CHOICES = EXPENSE_CATEGORIES;

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useDeferredValue, useMemo, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
 import { DateRangeFilter } from "@/components/app/DateRangeFilter";
-import { expenseCategoryMeta, EXPENSE_PAYMENT_METHODS } from "@/components/app/expenseMeta";
+import { expenseCategoryMeta, expensePaymentLabel } from "@/components/app/expenseMeta";
 import { PageHeader, Panel, TwoColumn } from "@/components/app/Page";
 import { LoadError, SavedCopyNote } from "@/components/app/records";
 import Sheet from "@/components/app/Sheet";
@@ -19,7 +19,7 @@ import { EXPENSE_CATEGORIES } from "@/lib/shared/constants";
 import { isInRange, periodPhrase, resolveDateRange, type DateRangeValue, type PresetKey } from "@/lib/shared/dateRanges";
 
 const EXPENSE_PRESETS: PresetKey[] = ["today", "this_week", "this_month", "last_month", "this_year", "all"];
-const methodLabel = (m: string) => EXPENSE_PAYMENT_METHODS.find((x) => x.value === m)?.label ?? m;
+const methodLabel = (m: string) => expensePaymentLabel(m);
 
 /** The phone's Expenses screen: what was spent, where it went, by day. */
 export default function ExpensesPage() {

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
 import { Pill } from "@/components/app/DateRangeFilter";
-import { EXPENSE_PAYMENT_METHODS } from "@/components/app/expenseMeta";
+import { EXPENSE_PAYMENT_METHODS, expensePaymentLabel } from "@/components/app/expenseMeta";
 import { MoneyInput } from "@/components/app/fields";
 import { useQueryParam } from "@/components/app/People";
 import Sheet from "@/components/app/Sheet";
@@ -210,7 +210,7 @@ function ExpensePreview({ category, description, amount, method, date }: { categ
         <div className="min-w-0 flex-1">
           <p className="text-[15px] font-medium truncate">{description.trim() || meta.label}</p>
           <p className="text-[12.5px] text-ra-stone truncate">
-            {meta.label} · {EXPENSE_PAYMENT_METHODS.find((m) => m.value === method)?.label ?? method}
+            {meta.label} · {expensePaymentLabel(method)}
           </p>
         </div>
       </div>

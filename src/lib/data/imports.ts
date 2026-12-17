@@ -310,15 +310,14 @@ export interface SaleRow {
   product?: Product;
 }
 
-/** The phone's reading of a payment column: cash, transfer, POS, mixed, mobile money, or "credit". */
+/** The phone's reading of a payment column: cash, transfer, POS, mixed or "credit" (mobile money, MoMo and USSD count as transfers). */
 function paymentOf(raw: string): { method: PaymentMethod; credit: boolean } {
   const l = raw.trim().toLowerCase();
   if (!l) return { method: "cash", credit: false };
   if (/credit|unpaid|debt/.test(l)) return { method: "cash", credit: true };
   if (/mix|split/.test(l)) return { method: "mixed", credit: false };
   if (/pos|card|terminal|atm/.test(l)) return { method: "pos", credit: false };
-  if (/transfer|bank|opay|palmpay|moniepoint|kuda/.test(l)) return { method: "transfer", credit: false };
-  if (/mobile|momo|ussd/.test(l)) return { method: "mobile_money", credit: false };
+  if (/transfer|bank|opay|palmpay|moniepoint|kuda|mobile|momo|ussd/.test(l)) return { method: "transfer", credit: false };
   if (l.includes("cash")) return { method: "cash", credit: false };
   return { method: "other", credit: false };
 }

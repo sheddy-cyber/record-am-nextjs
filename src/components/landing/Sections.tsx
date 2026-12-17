@@ -76,7 +76,7 @@ const FEATURES: { icon: IconName; title: string; body: string }[] = [
   {
     icon: "receipt",
     title: "Sell in seconds",
-    body: "Add several items, give a discount, and take cash, transfer, POS, mobile money or a mix. Part payments and credit go straight onto the customer's debt.",
+    body: "Add several items, give a discount, and take cash, transfer, POS or a mix. Part payments and credit go straight onto the customer's debt.",
   },
   {
     icon: "share",
