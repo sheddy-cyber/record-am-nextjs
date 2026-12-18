@@ -69,19 +69,8 @@ export function DateRangeFilter({
   presets?: PresetKey[];
   className?: string;
 }) {
-  const today = toDayString(new Date());
   const resolved = resolveDateRange(value);
-  const [draft, setDraft] = useState<{ from: string; to: string } | null>(null);
-
-  const openCustom = () => {
-    const now = new Date();
-    setDraft({ from: resolved.from ?? toDayString(new Date(now.getFullYear(), now.getMonth(), 1)), to: resolved.to ?? today });
-  };
-  const apply = () => {
-    if (!draft) return;
-    onChange({ preset: "custom", ...normaliseCustomRange(draft.from, draft.to) });
-    setDraft(null);
-  };
+  const [open, setOpen] = useState(false);
 
   return (
     <>
@@ -89,30 +78,71 @@ export function DateRangeFilter({
         {presets.map((preset) => (
           <Pill key={preset} label={PRESET_LABELS[preset]} active={value.preset === preset} onClick={() => onChange({ preset })} />
         ))}
-        <Pill label={value.preset === "custom" && resolved.from ? resolved.label : "Custom"} icon="calendar" active={value.preset === "custom"} onClick={openCustom} />
+        <Pill label={value.preset === "custom" && resolved.from ? resolved.label : "Custom"} icon="calendar" active={value.preset === "custom"} onClick={() => setOpen(true)} />
       </PillRow>
-      {draft && (
-        <Sheet title="Choose dates" onClose={() => setDraft(null)}>
-          <p className="text-[14px] text-ra-graphite -mt-3 mb-4">Show records from one day to another</p>
-          <div className="grid grid-cols-2 gap-3 mb-5">
-            {(["from", "to"] as const).map((field) => (
-              <label key={field} className="block">
-                <span className="block text-[13.5px] font-medium text-ra-graphite mb-[7px] ml-0.5">{field === "from" ? "From" : "To"}</span>
-                <input
-                  type="date"
-                  value={draft[field]}
-                  max={today}
-                  onChange={(e) => e.target.value && setDraft((d) => (d ? { ...d, [field]: e.target.value } : d))}
-                  className={`${inputClass} ra-num`}
-                />
-              </label>
-            ))}
-          </div>
-          <Button full onClick={apply}>
-            Show records
-          </Button>
-        </Sheet>
+      {open && (
+        <CustomDatesSheet
+          from={resolved.from}
+          to={resolved.to}
+          onClose={() => setOpen(false)}
+          onApply={(from, to) => {
+            onChange({ preset: "custom", from, to });
+            setOpen(false);
+          }}
+        />
       )}
     </>
+  );
+}
+
+/**
+ * The Custom sheet: From and To, both included, never past today. Opens on
+ * the days given, or from the 1st of this month to today.
+ */
+export function CustomDatesSheet({
+  from,
+  to,
+  onClose,
+  onApply,
+  action = "Show records",
+}: {
+  from?: string;
+  to?: string;
+  onClose: () => void;
+  /** The days in order, kept to today at the latest. */
+  onApply: (from: string, to: string) => void;
+  action?: string;
+}) {
+  const today = toDayString(new Date());
+  const [draft, setDraft] = useState(() => {
+    const now = new Date();
+    return { from: from ?? toDayString(new Date(now.getFullYear(), now.getMonth(), 1)), to: to ?? today };
+  });
+  const apply = () => {
+    const days = normaliseCustomRange(draft.from, draft.to);
+    onApply(days.from, days.to);
+  };
+
+  return (
+    <Sheet title="Choose dates" onClose={onClose}>
+      <p className="text-[14px] text-ra-graphite -mt-3 mb-4">Show records from one day to another</p>
+      <div className="grid grid-cols-2 gap-3 mb-5">
+        {(["from", "to"] as const).map((field) => (
+          <label key={field} className="block min-w-0">
+            <span className="block text-[13.5px] font-medium text-ra-graphite mb-[7px] ml-0.5">{field === "from" ? "From" : "To"}</span>
+            <input
+              type="date"
+              value={draft[field]}
+              max={today}
+              onChange={(e) => e.target.value && setDraft((d) => ({ ...d, [field]: e.target.value }))}
+              className={`${inputClass} ra-num`}
+            />
+          </label>
+        ))}
+      </div>
+      <Button full onClick={apply}>
+        {action}
+      </Button>
+    </Sheet>
   );
 }

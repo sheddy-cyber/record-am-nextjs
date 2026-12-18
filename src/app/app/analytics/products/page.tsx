@@ -7,7 +7,7 @@ import { LoadError, SavedCopyNote } from "@/components/app/records";
 import Icon from "@/components/ra/Icon";
 import { Button, Notice, inputClass } from "@/components/ra/ui";
 import { naira } from "@/lib/format";
-import { fetchAnalytics, rangeOptions, useRange, type TopProduct } from "@/lib/data/analytics";
+import { fetchAnalytics, rangeLabel, useRange, type TopProduct } from "@/lib/data/analytics";
 import { useLoader } from "@/lib/data/useLoader";
 
 type SortField = "quantity" | "revenue" | "profit";
@@ -33,7 +33,7 @@ export default function AnalyticsProductsPage() {
     return [...list].sort((x, y) => (desc ? value(y, field) - value(x, field) : value(x, field) - value(y, field)));
   }, [all, q, field, desc]);
   const max = Math.max(0, ...all.map((p) => value(p, field)));
-  const period = rangeOptions().find((o) => o.key === range)?.label ?? "";
+  const period = rangeLabel(range);
   const totals = shown.reduce((t, p) => ({ qty: t.qty + p.total_qty, revenue: t.revenue + p.total_revenue, profit: t.profit + p.total_profit }), { qty: 0, revenue: 0, profit: 0 });
 
   const sortBy = (f: SortField) => {

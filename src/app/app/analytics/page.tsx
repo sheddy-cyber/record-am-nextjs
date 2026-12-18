@@ -1,14 +1,16 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useBusiness } from "@/components/app/Business";
 import { BarChart, CHART_COLORS, DonutChart, LineChart, shortMoney } from "@/components/app/Charts";
 import { PageHeader } from "@/components/app/Page";
+import { CustomDatesSheet } from "@/components/app/DateRangeFilter";
 import { LoadError, SavedCopyNote } from "@/components/app/records";
 import Icon from "@/components/ra/Icon";
 import { Notice } from "@/components/ra/ui";
 import { naira } from "@/lib/format";
-import { fetchAnalytics, rangeOptions, useRange } from "@/lib/data/analytics";
+import { customDays, customRange, fetchAnalytics, rangeLabel, rangeOptions, trendByMonth, useRange } from "@/lib/data/analytics";
 import { useLoader } from "@/lib/data/useLoader";
 
 // The phone adds two more colours for expense categories.
@@ -23,6 +25,7 @@ export default function AnalyticsPage() {
   const isOwner = b.role === "owner";
   const [range, setRange] = useRange();
   const a = useLoader(isOwner && b.productsReady ? `analytics:${b.branch.id}:${range}` : null, () => fetchAnalytics(b.business.id, b.branch.id, range, b.products));
+  const [choosingDates, setChoosingDates] = useState(false);
 
   if (!isOwner)
     return (
@@ -42,6 +45,8 @@ export default function AnalyticsPage() {
   const hasSales = trend.some((p) => p.transactions > 0);
   const top = a.data?.topProducts ?? [];
   const expenses = a.data?.expenseBreakdown ?? [];
+  const per = trendByMonth(range) ? "month" : "day";
+  const custom = customDays(range);
 
   return (
     <>
@@ -61,7 +66,32 @@ export default function AnalyticsPage() {
             {o.label}
           </button>
         ))}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={!!custom}
+          aria-label={custom ? `Custom dates: ${rangeLabel(range)}. Change dates` : "Custom dates"}
+          onClick={() => setChoosingDates(true)}
+          className={`shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-[13.5px] font-medium border transition-colors ${
+            custom ? "bg-ra-ink text-ra-on-ink border-ra-ink" : "bg-ra-card border-ra-line text-ra-graphite hover:bg-ra-wash"
+          }`}
+        >
+          <Icon name="calendar" size={14} />
+          <span className="ra-num">{custom ? rangeLabel(range) : "Custom"}</span>
+        </button>
       </div>
+      {choosingDates && (
+        <CustomDatesSheet
+          from={custom?.from}
+          to={custom?.to}
+          action="Show figures"
+          onClose={() => setChoosingDates(false)}
+          onApply={(from, to) => {
+            setRange(customRange(from, to));
+            setChoosingDates(false);
+          }}
+        />
+      )}
 
       {a.error && !a.data && <LoadError message="Couldn't load analytics." onRetry={a.reload} />}
       <SavedCopyNote at={a.savedAt} />
@@ -103,10 +133,12 @@ export default function AnalyticsPage() {
                   detail={
                     missing > 0
                       ? `What it cost you. ${whole(missing)} ${missing === 1 ? "product has" : "products have"} no cost price and ${missing === 1 ? "is" : "are"} left out`
-                      : `What it cost you · ${money(markup)} profit when all sold`
+                      : "What it cost you"
                   }
                   value={money(s.historical_stock_cost_value)}
                 />
+                {/* Only when every product has a cost price: otherwise the gap counts goods with no cost as all profit. */}
+                {missing > 0 ? null : <Row label="Profit when all sold" detail="Selling price minus cost price" value={money(markup)} />}
               </Group>
             </div>
 
@@ -154,7 +186,7 @@ export default function AnalyticsPage() {
                 ) : (
                   <>
                     <LineChart
-                      label="Revenue and profit per day"
+                      label={`Revenue and profit per ${per}`}
                       showSecondary
                       data={trend.map((p) => ({ label: p.label, value: p.revenue, secondaryValue: p.profit, title: `${p.label}: ${naira(p.revenue)} revenue, ${naira(p.profit)} profit` }))}
                     />
@@ -167,13 +199,13 @@ export default function AnalyticsPage() {
               </Card>
             </Section>
 
-            <Section title="Sales per day">
+            <Section title={`Sales per ${per}`}>
               <Card>
                 {!hasSales ? (
                   <Empty text="No sales in this period." />
                 ) : (
                   <BarChart
-                    label="Number of sales per day"
+                    label={`Number of sales per ${per}`}
                     format={(v) => String(Math.round(v))}
                     data={trend.map((p) => ({ label: p.label, value: p.transactions, title: `${p.label}: ${p.transactions} ${p.transactions === 1 ? "sale" : "sales"}` }))}
                   />

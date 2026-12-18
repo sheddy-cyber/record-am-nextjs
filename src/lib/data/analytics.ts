@@ -7,11 +7,12 @@
 // One difference: every row is read (the phone reads at most 1000 of each).
 import { useEffect, useState } from "react";
 import { db } from "@/lib/client/db";
+import { fromDayString, shortDay } from "@/lib/shared/dateRanges";
 import { isDebtSettlementSale } from "@/lib/shared/records";
 import { stockWorth } from "@/lib/shared/stockWorth";
 import type { Product } from "@/lib/shared/types";
 
-export type DateRange = "7days" | "30days" | "this_month" | "this_week" | string; // or 'YYYY-MM'
+export type DateRange = "7days" | "30days" | "this_month" | "this_week" | "all" | string; // or 'yyyy-MM-dd_yyyy-MM-dd' (custom), 'YYYY-MM'
 
 export interface SalesTrendPoint {
   date: string;
@@ -66,7 +67,38 @@ const startOfWeek = (d: Date) => startOfDay(addDays(d, -((d.getDay() + 6) % 7)))
 const endOfWeek = (d: Date) => endOfDay(addDays(startOfWeek(d), 6));
 export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
+// ─── Custom periods (as the phone: store/analyticsStore.ts) ───────────────
+// A custom period is its first and last day, both included: '2026-12-01_2026-12-18'.
+
+const CUSTOM = /^(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})$/;
+export const customRange = (from: string, to: string): DateRange => `${from}_${to}`;
+export function customDays(range: DateRange): { from: string; to: string } | null {
+  const m = CUSTOM.exec(range);
+  return m ? { from: m[1], to: m[2] } : null;
+}
+/** "Last 7 days", or for a custom period "3 Nov – 20 Nov" (with the year when it isn't this year). */
+export function rangeLabel(range: DateRange): string {
+  const days = customDays(range);
+  if (!days) return rangeOptions().find((o) => o.key === range)?.label ?? "";
+  const year = new Date().getFullYear();
+  return days.from === days.to ? shortDay(days.from, year) : `${shortDay(days.from, year)} – ${shortDay(days.to, year)}`;
+}
+/** All time, and custom periods over three months, chart a point per month; the rest a point per day. */
+export function trendByMonth(range: DateRange): boolean {
+  if (range === "all") return true;
+  const days = customDays(range);
+  return !!days && (fromDayString(days.to).getTime() - fromDayString(days.from).getTime()) / 86400000 > 92;
+}
+
 export function dateBounds(range: DateRange, now = new Date()) {
+  const custom = customDays(range);
+  if (custom) {
+    // Compared with the same number of days just before it.
+    const from = startOfDay(fromDayString(custom.from));
+    const to = endOfDay(fromDayString(custom.to));
+    const days = Math.round((startOfDay(to).getTime() - from.getTime()) / 86400000) + 1;
+    return { from, to, prevFrom: addDays(from, -days), prevTo: endOfDay(addDays(from, -1)) };
+  }
   if (/^\d{4}-\d{2}$/.test(range)) {
     const [y, m] = range.split("-").map(Number);
     const date = new Date(y, m - 1, 1);
@@ -74,6 +106,9 @@ export function dateBounds(range: DateRange, now = new Date()) {
     return { from: startOfMonth(date), to: endOfMonth(date), prevFrom: startOfMonth(prev), prevTo: endOfMonth(prev) };
   }
   switch (range) {
+    case "all":
+      // Everything recorded, up to today. There is nothing before it to compare with.
+      return { from: new Date(2000, 0, 1), to: endOfDay(now), prevFrom: new Date(1999, 0, 1), prevTo: new Date(1999, 0, 1) };
     case "7days":
       return { from: startOfDay(addDays(now, -6)), to: endOfDay(now), prevFrom: startOfDay(addDays(now, -13)), prevTo: endOfDay(addDays(now, -7)) };
     case "this_week":
@@ -87,18 +122,14 @@ export function dateBounds(range: DateRange, now = new Date()) {
   }
 }
 
-/** The phone's period pills: four fixed ones, then the last twelve months. */
-export function rangeOptions(now = new Date()): { key: DateRange; label: string }[] {
-  const months = Array.from({ length: 12 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - (i + 1), 1);
-    return { key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, label: new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric" }).format(d) };
-  });
+/** The phone's period pills. */
+export function rangeOptions(): { key: DateRange; label: string }[] {
   return [
     { key: "7days", label: "Last 7 days" },
     { key: "this_week", label: "This week" },
     { key: "this_month", label: "This month" },
     { key: "30days", label: "Last 30 days" },
-    ...months,
+    { key: "all", label: "All time" },
   ];
 }
 
@@ -208,13 +239,28 @@ export async function fetchAnalytics(businessId: string, branchId: string, range
   const netProfit = grossProfit - totalExpenses;
   const transactions = revenueSales.length + currentRepayments.length;
 
-  // Trend, one point per day.
+  // Trend: a point per day, or per month for long periods (trendByMonth). All
+  // time starts at the first month with a sale or payment.
+  const monthly = trendByMonth(range);
   const short = range === "7days" || range === "this_week";
-  const label = (d: Date) => new Intl.DateTimeFormat("en-US", short ? { weekday: "short" } : { month: "short", day: "numeric" }).format(d);
+  const label = (d: Date) =>
+    new Intl.DateTimeFormat("en-US", monthly ? { month: "short", year: "2-digit" } : short ? { weekday: "short" } : { month: "short", day: "numeric" }).format(d);
+  const key = (d: Date) => (monthly ? ymd(d).slice(0, 7) : ymd(d));
   const trend = new Map<string, { date: Date; revenue: number; profit: number; transactions: number }>();
-  for (let d = startOfDay(from); d <= to; d = addDays(d, 1)) trend.set(ymd(d), { date: d, revenue: 0, profit: 0, transactions: 0 });
+  if (monthly) {
+    let first = range === "all" ? to.getTime() : from.getTime();
+    if (range === "all") {
+      for (const r of [...revenueSales, ...currentRepayments]) {
+        const t = new Date(r.created_at).getTime();
+        if (t < first) first = t;
+      }
+    }
+    for (let d = startOfMonth(new Date(first)); d <= to; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) trend.set(key(d), { date: d, revenue: 0, profit: 0, transactions: 0 });
+  } else {
+    for (let d = startOfDay(from); d <= to; d = addDays(d, 1)) trend.set(key(d), { date: d, revenue: 0, profit: 0, transactions: 0 });
+  }
   const bump = (iso: string, revenue: number, profit: number, count: number) => {
-    const e = trend.get(ymd(new Date(iso)));
+    const e = trend.get(key(new Date(iso)));
     if (!e) return;
     e.revenue += revenue;
     e.profit += profit;
@@ -277,7 +323,7 @@ export function useRange(): [DateRange, (r: DateRange) => void] {
   useEffect(() => {
     const r = new URLSearchParams(window.location.search).get("range");
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (r && rangeOptions().some((o) => o.key === r)) setRange(r);
+    if (r && (rangeOptions().some((o) => o.key === r) || customDays(r))) setRange(r);
   }, []);
   const change = (r: DateRange) => {
     setRange(r);
