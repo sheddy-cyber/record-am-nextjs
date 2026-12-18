@@ -594,8 +594,8 @@ export default function NewSalePage() {
               </Notice>
             )}
             {higher && (
-              <Notice tone="success">
-                {naira(received)} paid is more than the {naira(price)} price, so the sale is {naira(received)}. The prices go up to match on the record and the receipt.
+              <Notice tone="success" icon={false}>
+                Extra paid: {naira(round(received - price))}
               </Notice>
             )}
             {owed > 0 && (

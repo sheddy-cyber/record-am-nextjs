@@ -173,11 +173,12 @@ const TONES: Record<Tone, { box: string; icon: IconName }> = {
   warning: { box: "bg-ra-amber-tint text-ra-amber-text", icon: "alert-triangle" },
 };
 
-export function Notice({ tone = "info", icon, children, className = "" }: { tone?: Tone; icon?: IconName; children: ReactNode; className?: string }) {
+/** `icon={false}` shows the message with no icon. */
+export function Notice({ tone = "info", icon, children, className = "" }: { tone?: Tone; icon?: IconName | false; children: ReactNode; className?: string }) {
   const t = TONES[tone];
   return (
     <div role={tone === "danger" ? "alert" : "status"} className={`flex items-start gap-2.5 rounded-[14px] p-3 text-[14px] leading-[19px] ${t.box} ${className}`}>
-      <Icon name={icon ?? t.icon} size={17} className="mt-[1px]" />
+      {icon !== false && <Icon name={icon ?? t.icon} size={17} className="mt-[1px]" />}
       <div className="flex-1 min-w-0">{children}</div>
     </div>
   );
