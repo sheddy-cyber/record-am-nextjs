@@ -324,15 +324,17 @@ export const voice = {
       return;
     }
     if ("error" in mic) {
-      set({
-        stage: "error",
-        error:
-          mic.error === "blocked"
-            ? { kind: "mic_blocked", message: "Microphone access is off for this site.", suggestion: "Allow it from the lock icon next to the web address, or type instead." }
-            : mic.error === "unsupported"
-              ? { kind: "mic_denied", message: "This browser can't record here.", suggestion: "Type what happened instead." }
-              : { kind: "mic_denied", message: "Record Am needs the microphone to hear you.", suggestion: "Allow it when the browser asks, or type instead." },
-      });
+      const error: VoiceErrorState =
+        mic.error === "blocked"
+          ? { kind: "mic_blocked", message: "Microphone access is off for this site.", suggestion: "Allow it from the lock icon next to the web address, or type instead." }
+          : mic.error === "unsupported"
+            ? { kind: "mic_denied", message: "This browser can't record here.", suggestion: "Type what happened instead." }
+            : { kind: "mic_denied", message: "Record Am needs the microphone to hear you.", suggestion: "Allow it when the browser asks, or type instead." };
+      // A change to the cards, or an answer, that can't be said: keep the cards or the question.
+      const s = get();
+      if (s.correcting && s.drafts.length) set({ stage: "review", correcting: false, error });
+      else if (s.question) set({ stage: "question", error });
+      else set({ stage: "error", error });
       return;
     }
 
@@ -412,6 +414,22 @@ export const voice = {
   choose(option: VoiceQuestionOption) {
     if (!pending || !data) return;
     show(chooseOption(pending, option.value, engineContext(data)), ++session, true);
+  },
+
+  /**
+   * The V key while the sheet is open, as the mic button would: finishes
+   * speaking, starts listening (a new command or an answer), or starts a
+   * spoken change to the cards. Does nothing while working or after saving.
+   */
+  pressMic() {
+    const s = get();
+    if (!canRecord()) return;
+    if (s.stage === "listening") void voice.stopListening();
+    else if (s.stage === "idle" || s.stage === "question" || s.stage === "error") void voice.startListening();
+    else if (s.stage === "review" && !s.drafts.some((d) => d.saved)) {
+      voice.startCorrection();
+      void voice.startListening();
+    }
   },
 
   /** Say or type a change to the cards being checked. */

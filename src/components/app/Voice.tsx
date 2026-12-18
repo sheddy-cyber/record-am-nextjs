@@ -2,10 +2,13 @@
 // Voice on the web (the phone's components/voice): say or type what happened
 // → answer a question if one is needed → check and edit the cards (or say a
 // change) → Save → Undo for a few seconds.
+//
+// The sheet lives in the app shell (VoiceHost), so the V key opens it from any
+// screen; Home also has a "Say it" button.
 
 import Link from "next/link";
 import { useAppSettings } from "@/lib/client/appSettings";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
 import Sheet from "@/components/app/Sheet";
 import Icon from "@/components/ra/Icon";
@@ -43,31 +46,73 @@ const ERROR_TITLES: Record<string, string> = {
   unsupported: "I can't record that",
 };
 
+/** The shortcut that opens voice, shown as a key on computers. */
+export const VOICE_KEY = "V";
+
+/** Typing in a field: the V key types a V there. */
+const typingIn = (t: EventTarget | null) => {
+  const el = t as HTMLElement | null;
+  return Boolean(el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)));
+};
+
+/** A key cap, shown only on computers (a mouse or trackpad). */
+function Key({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  return (
+    <kbd
+      aria-hidden="true"
+      className={`hidden pointer-fine:inline-flex items-center justify-center min-w-[20px] h-5 px-1 rounded-[5px] border border-current/30 font-sans text-[11.5px] font-semibold leading-none opacity-80 ${className}`}
+    >
+      {children}
+    </kbd>
+  );
+}
+
 /** The button that opens voice (Home). */
 export function VoiceButton({ className = "" }: { className?: string }) {
-  const [open, setOpen] = useState(false);
   const enabled = useAppSettings().voiceAssistantEnabled;
-  const close = useCallback(() => {
-    voice.close();
-    setOpen(false);
-  }, []);
-  if (!enabled && !open) return null;
+  if (!enabled) return null;
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => {
-          setOpen(true);
-          voice.open();
-        }}
-        className={`inline-flex items-center gap-2 h-11 pl-3.5 pr-4 rounded-full bg-ra-brand text-white text-[15px] font-semibold hover:bg-ra-brand-deep active:scale-[0.97] transition-[transform,background-color] ${className}`}
-      >
-        <Icon name="mic" size={19} />
-        Say it
-      </button>
-      {open && <VoiceSheet onClose={close} />}
-    </>
+    <button
+      type="button"
+      onClick={() => voice.open()}
+      aria-keyshortcuts={VOICE_KEY.toLowerCase()}
+      title={`Say it  (${VOICE_KEY})`}
+      className={`inline-flex items-center gap-2 h-11 pl-3.5 pr-4 rounded-full bg-ra-brand text-white text-[15px] font-semibold hover:bg-ra-brand-deep active:scale-[0.97] transition-[transform,background-color] ${className}`}
+    >
+      <Icon name="mic" size={19} />
+      Say it
+      <Key className="ml-0.5">{VOICE_KEY}</Key>
+    </button>
   );
+}
+
+/**
+ * The voice sheet for every screen, and its shortcut. V (no Ctrl, Cmd, Alt or
+ * Shift) opens voice and starts listening; with the sheet open it does what
+ * the mic button would. Never while typing in a field, and never over another
+ * pop-up. Off when voice is turned off in Settings.
+ */
+export function VoiceHost() {
+  const enabled = useAppSettings().voiceAssistantEnabled;
+  const isOpen = useVoice().isOpen;
+  useEffect(() => {
+    if (!enabled && !isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== VOICE_KEY.toLowerCase() || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || e.isComposing) return;
+      if (typingIn(e.target)) return;
+      if (isOpen) {
+        e.preventDefault();
+        voice.pressMic();
+        return;
+      }
+      if (document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      voice.open();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [enabled, isOpen]);
+  return isOpen ? <VoiceSheet onClose={voice.close} /> : null;
 }
 
 function VoiceSheet({ onClose }: { onClose: () => void }) {
@@ -88,6 +133,12 @@ function VoiceSheet({ onClose }: { onClose: () => void }) {
 
   const s = useVoice();
   const [typing, setTyping] = useState(() => !canRecord());
+  // Listening started by the V key while the text box was showing: show the level instead.
+  const [lastStage, setLastStage] = useState(s.stage);
+  if (lastStage !== s.stage) {
+    setLastStage(s.stage);
+    if (s.stage === "listening" && typing) setTyping(false);
+  }
   const [text, setText] = useState("");
   const [example] = useState(() => EXAMPLES[Math.floor(Math.random() * EXAMPLES.length)]);
   const close = onClose;
@@ -134,7 +185,10 @@ function VoiceSheet({ onClose }: { onClose: () => void }) {
             ) : listening && !s.heardSpeech && !s.question && !s.correcting ? (
               <p className="text-[14px] text-ra-stone text-center">For example: &ldquo;{example}&rdquo;</p>
             ) : listening ? (
-              <p className="text-[14px] text-ra-stone ra-num">0:{String(s.seconds).padStart(2, "0")}</p>
+              <p className="text-[14px] text-ra-stone ra-num">
+                0:{String(s.seconds).padStart(2, "0")}
+                <span className="hidden pointer-fine:inline"> · press {VOICE_KEY} when you&apos;re done</span>
+              </p>
             ) : null}
           </div>
         )}
@@ -163,6 +217,11 @@ function VoiceSheet({ onClose }: { onClose: () => void }) {
         {asking && s.question && (
           <div className="flex flex-col gap-3">
             <p className="text-[18px] leading-[25px] font-semibold tracking-[-0.2px]">{s.question.text}</p>
+            {micProblem && s.error && (
+              <Notice tone="danger">
+                {s.error.message} {s.error.suggestion}
+              </Notice>
+            )}
             {s.question.options?.length ? (
               <div className="flex flex-col gap-2">
                 {s.question.options.map((o, i) => (
@@ -178,7 +237,9 @@ function VoiceSheet({ onClose }: { onClose: () => void }) {
                 ))}
               </div>
             ) : (
-              <p className="text-[14px] text-ra-stone">Click the mic to answer, or type it.</p>
+              <p className="text-[14px] text-ra-stone">
+                Click the mic<span className="hidden pointer-fine:inline"> or press {VOICE_KEY}</span> to answer, or type it.
+              </p>
             )}
           </div>
         )}
@@ -186,6 +247,11 @@ function VoiceSheet({ onClose }: { onClose: () => void }) {
         {reviewing && (
           <div className="flex flex-col gap-3">
             {(s.error?.kind === "save" || s.error?.kind === "not_changed") && <Notice tone="danger">{s.error.message}</Notice>}
+            {micProblem && s.error && (
+              <Notice tone="danger">
+                {s.error.message} {s.error.suggestion}
+              </Notice>
+            )}
             {s.stage === "review" && !s.correcting && !s.drafts.some((d) => d.saved) && (
               <div className="flex items-center gap-2 py-0.5">
                 <p className="flex-1 text-[13.5px] text-ra-stone">Something wrong? Edit a box, or say the change.</p>
@@ -209,6 +275,8 @@ function VoiceSheet({ onClose }: { onClose: () => void }) {
                       void voice.startListening();
                     }}
                     aria-label="Say a change"
+                    aria-keyshortcuts={VOICE_KEY.toLowerCase()}
+                    title={`Say a change  (${VOICE_KEY})`}
                     className="w-10 h-10 rounded-full bg-ra-ink text-ra-on-ink inline-flex items-center justify-center hover:opacity-85"
                   >
                     <Icon name="mic" size={18} />
@@ -366,6 +434,8 @@ function VoiceSheet({ onClose }: { onClose: () => void }) {
                   }
                 }}
                 aria-label={listening ? "Finish speaking" : asking ? "Answer by voice" : "Start speaking"}
+                aria-keyshortcuts={VOICE_KEY.toLowerCase()}
+                title={`${listening ? "Finish speaking" : asking ? "Answer by voice" : "Start speaking"}  (${VOICE_KEY})`}
                 className={`w-[68px] h-[68px] rounded-full inline-flex items-center justify-center transition-[transform,background-color] active:scale-[0.94] ${
                   thinking ? "bg-ra-paper-deep text-ra-stone" : listening ? "bg-ra-brand text-white" : "bg-ra-ink text-ra-on-ink"
                 }`}

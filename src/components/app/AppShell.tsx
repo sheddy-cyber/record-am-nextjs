@@ -16,6 +16,7 @@ import Sidebar from "./Sidebar";
 import UpdateToast from "./UpdateToast";
 import { Toaster } from "./Toast";
 import AlertChecks from "./AlertChecks";
+import { VoiceHost } from "./Voice";
 import { BusinessProvider } from "./Business";
 import { AUTH_LOST_EVENT } from "@/lib/client/db";
 import { SavedOfflineToast, SyncBanner } from "./SyncStatus";
@@ -150,6 +151,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <SavedOfflineToast />
         <Toaster />
         <AlertChecks />
+        <VoiceHost />
       </div>
       </BusinessProvider>
     </AppSessionContext.Provider>

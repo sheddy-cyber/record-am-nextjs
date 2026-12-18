@@ -350,7 +350,7 @@ function VoiceCard() {
   const [speak, setSpeak] = useState(saved.voiceTtsEnabled && speakingOn());
   return (
     <SettingsCard title="Voice Control">
-      <Toggle label="Enable Voice Assistant" description="Show voice control button to record sales, stock, debt, and expenses by voice." value={enabled} onChange={setEnabled} />
+      <Toggle label="Enable Voice Assistant" description="Show voice control button to record sales, stock, debt, and expenses by voice. On a computer, press V on any screen to start." value={enabled} onChange={setEnabled} />
       <Toggle label="Spoken Voice Confirmation" description="Hear questions and confirmations spoken out loud." value={speak} onChange={setSpeak} />
       <Button
         variant="accent"
