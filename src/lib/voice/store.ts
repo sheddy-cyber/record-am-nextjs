@@ -3,21 +3,27 @@
 // The voice conversation (the phone's store/voiceStore.ts):
 //
 //   listening → processing → question ↺ (answer by voice, typing or a click)
-//                           → review (editable cards) → saving → saved
+//                           → review (editable cards; a spoken correction
+//                             such as "no, he owes 2000" updates them)
+//                           → saving → saved (Undo)
 //                           → error (retry / type)
+//
+// What was said is understood in the browser by the voice engine (./engine):
+// the whole sentence is read into commands, everything that can be worked out
+// is, and only what is truly missing is asked, one question at a time. The
+// server is used for speech-to-text and, only when the engine cannot make
+// sense of a sentence, for the language model's reading.
 //
 // Every async step carries a session number; a result that arrives after the
 // sheet was closed or restarted is dropped. Nothing is saved without the
 // person's click on Save, and each draft has a key so it can't be saved twice.
-// Unlike the phone, what is said offline isn't kept for later, and there is
-// no Undo: a saved record is changed or deleted from its own screen.
+// Unlike the phone, what is said offline isn't kept for later.
 
 import { useSyncExternalStore } from "react";
 import { dbMessage } from "@/lib/client/db";
-import { askVoiceAgent, today, voiceCatalogue, VoiceError, type VoiceData } from "./client";
+import { engineContext, readWithModel, rememberAliases, transcribe, VoiceError, type VoiceData } from "./client";
+import { answerTurn, chooseOption, startTurn, withCardEdit, withoutCard, type Pending, type Turn } from "./engine/dialogue";
 import { createEndpointer, type EndpointEvent } from "./endpointer";
-import { interpret } from "./interpret";
-import type { ModelResult, VoiceTurn } from "./model";
 import { blobToBase64, canRecord, openMicrophone, speak, startRecording, stopSpeaking, type Recording } from "./recorder";
 import { saveVoiceDraft, undoVoiceRecord, type SaveContext, type SavedVoiceRecord } from "./save";
 import type { VoiceDraft, VoiceQuestion, VoiceQuestionOption, VoiceStage } from "./types";
@@ -46,7 +52,20 @@ export function setSpeaking(on: boolean) {
 }
 
 export type VoiceErrorState = {
-  kind: "offline" | "busy" | "timeout" | "no_speech" | "service" | "signed_out" | "too_long" | "mic_denied" | "mic_blocked" | "unsupported" | "save" | "undo";
+  kind:
+    | "offline"
+    | "busy"
+    | "timeout"
+    | "no_speech"
+    | "service"
+    | "signed_out"
+    | "too_long"
+    | "mic_denied"
+    | "mic_blocked"
+    | "unsupported"
+    | "save"
+    | "undo"
+    | "not_changed";
   message: string;
   suggestion?: string;
 };
@@ -65,9 +84,8 @@ export interface VoiceState {
   heardSpeech: boolean;
   /** What was heard in the latest turn. */
   transcript: string;
-  /** Everything heard in this conversation (numbers are checked against it). */
+  /** Everything heard in this conversation. */
   heard: string[];
-  turns: VoiceTurn[];
   question: VoiceQuestion | null;
   drafts: DraftEntry[];
   error: VoiceErrorState | null;
@@ -77,6 +95,8 @@ export interface VoiceState {
   /** Everything saved from this command was taken back. */
   undone: boolean;
   speakOn: boolean;
+  /** The next thing said changes the cards on screen instead of starting again. */
+  correcting: boolean;
 }
 
 const FRESH: Omit<VoiceState, "isOpen" | "speakOn"> = {
@@ -88,12 +108,12 @@ const FRESH: Omit<VoiceState, "isOpen" | "speakOn"> = {
   heardSpeech: false,
   transcript: "",
   heard: [],
-  turns: [],
   question: null,
   drafts: [],
   error: null,
   saved: [],
   canRetry: false,
+  correcting: false,
 };
 
 // ── State ────────────────────────────────────────────────────────────────────
@@ -115,14 +135,13 @@ let session = 0;
 let recording: Recording | null = null;
 let tick: ReturnType<typeof setInterval> | null = null;
 let inflight: AbortController | null = null;
-let lastResult: ModelResult | null = null;
-let overrides: Record<string, string> = {};
-let lastInput: { audio?: { base64: string; mimeType: string }; text?: string } | null = null;
-let answering = false;
+/** The conversation so far: the commands understood and the question asked. */
+let pending: Pending | null = null;
+let lastInput: { audio?: { base64: string; mimeType: string }; text?: string; answering: boolean } | null = null;
 let startedAt = 0;
 let smoothed = 0;
 /** What the shop knows, and who is saving: set by the sheet on every render. */
-let data: (VoiceData & Omit<SaveContext, "products" | "customers" | "debts" | "branchId">) | null = null;
+let data: (VoiceData & Pick<SaveContext, "userId" | "canManageStock">) | null = null;
 
 export function setVoiceData(next: typeof data) {
   data = next;
@@ -144,50 +163,93 @@ function dropRecording() {
   rec?.cancel();
 }
 
-/** Re-runs the checks on the latest reading with the person's picks applied. */
-function recompute(mySession: number) {
-  if (!data) return;
-  const outcome = interpret(lastResult, { transcript: get().heard.join(" . "), today: today().day, ...voiceCatalogue(data), overrides });
+/** How far a turn got: a finished record beats a question, a question beats "couldn't tell". */
+const progress = (t: Turn) =>
+  t.status === "ready" ? 3 : t.status === "ask" ? (t.question.slot.field === "action" ? 1 : 2) : t.status === "unsupported" ? 0 : -1;
+
+/** The engine could not make sense of the sentence: worth asking the language model. */
+const needsModel = (t: Turn) =>
+  (t.status === "unsupported" && !t.final) ||
+  (t.status === "ask" && (t.question.slot.field === "action" || (t.question.slot.field === "items" && t.state.unknown.length > 0)));
+
+/** Shows the result of a turn: a question, the cards, or why it couldn't be recorded. */
+function show(turn: Turn, mySession: number, answering: boolean) {
   if (mySession !== session) return;
-  if (outcome.status === "ready") {
-    set({ stage: "review", question: null, drafts: outcome.drafts.map((draft) => ({ key: newKey(), draft })), error: null });
-  } else if (outcome.status === "ask") {
-    set({ stage: "question", question: outcome.question ?? null, drafts: [], error: null });
-    if (get().speakOn && outcome.question) speak(outcome.question.text);
-  } else {
-    set({
-      stage: "error",
-      drafts: [],
-      question: null,
-      error: { kind: "unsupported", message: outcome.message ?? "I can't record that.", suggestion: outcome.suggestion },
-    });
+  if (turn.status === "cancelled") {
+    voice.startOver();
+    set({ stage: "error", error: { kind: "unsupported", message: "Cancelled. Nothing was recorded." } });
+    return;
   }
+  if (turn.status === "ask") {
+    pending = turn.state;
+    set({ stage: "question", question: turn.question, drafts: [], error: null, correcting: false });
+    if (get().speakOn) speak(turn.question.text);
+    return;
+  }
+  if (turn.status === "ready") {
+    pending = turn.state;
+    set({ stage: "review", question: null, drafts: turn.drafts.map((draft) => ({ key: newKey(), draft })), error: null, correcting: false });
+    return;
+  }
+  // A change that could not be applied: keep the cards and say so.
+  if (answering && get().drafts.length) {
+    set({ stage: "review", correcting: false, error: { kind: "not_changed", message: turn.message } });
+    return;
+  }
+  set({
+    stage: "error",
+    drafts: [],
+    question: null,
+    correcting: false,
+    // A sentence that is clearly not a record already says where to go instead.
+    error: { kind: "unsupported", message: turn.message, suggestion: turn.final ? undefined : "Try saying it another way, or type it." },
+  });
 }
 
-/** Sends one turn (audio or text) and moves to the next stage. */
-async function send(input: NonNullable<typeof lastInput>) {
+/** Works out what a sentence or an answer means, in the browser first. */
+async function understand(text: string, mySession: number, answering: boolean, signal: AbortSignal) {
   if (!data) return;
-  const mySession = ++session;
-  lastInput = input;
-  const history = answering ? get().turns : [];
-  if (!answering) {
-    overrides = {};
-    set({ heard: [], turns: [] });
+  const shop = data;
+  if (answering && pending) {
+    show(answerTurn(pending, text, engineContext(shop)), mySession, true);
+    return;
   }
-  set({ stage: "processing", error: null, canRetry: false, transcript: input.text ?? (answering ? "" : get().transcript) });
+  let turn = startTurn(text, engineContext(shop));
+  if (needsModel(turn)) {
+    // A second reading from the language model; the engine's own stands if it is no better.
+    try {
+      const reading = await readWithModel({ text, data: shop, signal });
+      if (mySession !== session) return;
+      if (reading) {
+        const modelTurn = startTurn(text, engineContext(shop), reading);
+        if (progress(modelTurn) > progress(turn)) turn = modelTurn;
+      }
+    } catch {
+      // Offline, busy or the service had a problem: keep the engine's reading.
+    }
+  }
+  show(turn, mySession, false);
+}
+
+/** One turn, spoken or typed: speech-to-text if needed, then understanding. */
+async function hear(input: { audio?: { base64: string; mimeType: string }; text?: string }, answering: boolean) {
+  if (!data) return;
+  const shop = data;
+  const mySession = ++session;
+  lastInput = { ...input, answering };
+  if (!answering) {
+    pending = null;
+    set({ heard: [], drafts: [], question: null });
+  }
+  set({ stage: "processing", error: null, canRetry: false, transcript: input.text ?? "" });
   const controller = new AbortController();
   inflight = controller;
   try {
-    const reply = await askVoiceAgent({ ...input, history, data, signal: controller.signal });
+    let text = input.text?.trim() ?? "";
+    if (!text && input.audio) text = await transcribe({ audio: input.audio, data: shop, signal: controller.signal });
     if (mySession !== session) return;
-    lastResult = reply.result;
-    set((s) => ({
-      transcript: reply.transcript,
-      heard: [...s.heard, reply.transcript],
-      turns: [...s.turns, { transcript: reply.transcript, result: reply.result }],
-    }));
-    answering = false;
-    recompute(mySession);
+    set((s) => ({ transcript: text, heard: [...s.heard, text] }));
+    await understand(text, mySession, answering, controller.signal);
   } catch (err) {
     if (mySession !== session || controller.signal.aborted) return;
     if (err instanceof VoiceError) {
@@ -199,7 +261,7 @@ async function send(input: NonNullable<typeof lastInput>) {
           message: err.message,
           suggestion:
             err.kind === "offline"
-              ? "Voice needs a connection. Record it from its own screen, or try again when you're back online."
+              ? "Type it instead: typing works without the voice service."
               : err.kind === "no_speech"
                 ? "Speak a little closer to the microphone, or type it."
                 : err.kind === "busy"
@@ -219,14 +281,18 @@ async function send(input: NonNullable<typeof lastInput>) {
   }
 }
 
+/** The next thing said answers the question or changes the cards. */
+function isAnswering() {
+  const s = get();
+  return Boolean(pending) && (s.stage === "question" || s.correcting || (s.stage === "listening" && (s.question !== null || s.correcting)));
+}
+
 export const voice = {
   open() {
     session += 1;
     stopTimers();
     abortInflight();
-    lastResult = null;
-    overrides = {};
-    answering = false;
+    pending = null;
     set({ isOpen: true, speakOn: speakingOn(), ...FRESH });
     if (canRecord()) void voice.startListening();
   },
@@ -237,19 +303,19 @@ export const voice = {
     abortInflight();
     dropRecording();
     stopSpeaking();
-    answering = false;
+    pending = null;
     set({ isOpen: false, ...FRESH });
   },
 
   async startListening() {
-    const wasQuestion = get().stage === "question";
+    const keepState = get().stage === "question" || get().correcting;
     const mySession = ++session;
     stopTimers();
     abortInflight();
     dropRecording();
     // Don't record the app reading its own question.
     stopSpeaking();
-    answering = wasQuestion;
+    if (!keepState) set({ correcting: false });
     set({ stage: "listening", level: 0, seconds: 0, heardSpeech: false, error: null, canRetry: false });
 
     const mic = await openMicrophone();
@@ -313,6 +379,7 @@ export const voice = {
   async stopListening() {
     const rec = recording;
     if (!rec || get().stage !== "listening") return;
+    const answering = isAnswering();
     recording = null;
     stopTimers();
     const mySession = session;
@@ -323,15 +390,15 @@ export const voice = {
       set({ stage: "error", error: { kind: "no_speech", message: "Nothing was recorded.", suggestion: "Move closer to the microphone and try again, or type it." } });
       return;
     }
-    await send({ audio: { base64: await blobToBase64(audio.blob), mimeType: audio.mimeType } });
+    await hear({ audio: { base64: await blobToBase64(audio.blob), mimeType: audio.mimeType } }, answering);
   },
 
   async submitText(text: string) {
     const t = text.trim();
     if (!t) return;
-    answering = get().stage === "question" || (get().stage === "listening" && get().question !== null);
+    const answering = isAnswering();
     voice.cancelListening();
-    await send({ text: t });
+    await hear({ text: t }, answering);
   },
 
   /** Stops listening to type instead. */
@@ -339,19 +406,33 @@ export const voice = {
     if (get().stage !== "listening") return;
     voice.cancelListening();
     session += 1;
-    set({ stage: get().question ? "question" : "idle" });
+    set({ stage: get().question ? "question" : get().correcting ? "review" : "idle" });
   },
 
   choose(option: VoiceQuestionOption) {
-    overrides = { ...overrides, [option.key]: option.value };
-    recompute(++session);
+    if (!pending || !data) return;
+    show(chooseOption(pending, option.value, engineContext(data)), ++session, true);
+  },
+
+  /** Say or type a change to the cards being checked. */
+  startCorrection() {
+    if (!pending || get().stage !== "review") return;
+    set({ correcting: true, error: null });
+  },
+
+  /** Back to the cards without a change. */
+  stopCorrection() {
+    set({ correcting: false });
   },
 
   updateDraft(index: number, draft: VoiceDraft) {
+    // Kept in the conversation too, so a correction said next builds on the card.
+    if (pending) pending = withCardEdit(pending, index, draft);
     set((s) => ({ drafts: s.drafts.map((d, i) => (i === index ? { ...d, draft } : d)) }));
   },
 
   removeDraft(index: number) {
+    if (pending) pending = withoutCard(pending, index);
     const drafts = get().drafts.filter((_, i) => i !== index);
     set({ drafts, stage: drafts.length ? "review" : "idle" });
   },
@@ -360,8 +441,8 @@ export const voice = {
     if (get().stage === "saving" || !data) return;
     const ctx = data;
     const mySession = session;
-    set({ stage: "saving", error: null });
-    const transcript = get().heard.join(" . ");
+    set({ stage: "saving", error: null, correcting: false });
+    const transcript = get().heard.join(" · ");
     const saved = [...get().saved];
     for (let i = 0; i < get().drafts.length; i++) {
       const entry = get().drafts[i];
@@ -389,6 +470,8 @@ export const voice = {
       }
     }
     if (mySession !== session) return;
+    // Names the person picked ("charger" → HP Charger) are remembered for next time.
+    if (pending) rememberAliases(ctx.businessId, pending.learned);
     set({ stage: "saved" });
     if (get().speakOn) speak(saved.length === 1 ? "Saved." : `Saved ${saved.length} records.`);
   },
@@ -422,7 +505,9 @@ export const voice = {
   },
 
   async retry() {
-    if (lastInput) await send(lastInput);
+    if (!lastInput) return;
+    const { answering, ...input } = lastInput;
+    await hear(input, answering);
   },
 
   startOver() {
@@ -430,9 +515,7 @@ export const voice = {
     stopTimers();
     abortInflight();
     dropRecording();
-    lastResult = null;
-    overrides = {};
-    answering = false;
+    pending = null;
     set({ ...FRESH });
   },
 };

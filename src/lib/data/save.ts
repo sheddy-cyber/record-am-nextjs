@@ -437,7 +437,11 @@ export function buildRepayment(input: {
 export interface PurchaseChoice {
   record: boolean;
   supplierName: string;
+  /** A supplier already in the list (a voice restock names one). */
+  supplierId?: string;
   paidInFull: boolean;
+  /** Paid now when only part was paid (a voice restock); paidInFull decides otherwise. */
+  amountPaid?: number;
 }
 
 /** The purchase behind a stock addition (owners and managers), as the phone records it. */
@@ -454,6 +458,8 @@ export function purchaseSteps(params: {
   timestamp: string;
   /** Staff can't record purchases themselves: the server records one at the saved cost price. */
   staff?: boolean;
+  /** The day the goods came in (said by voice); today when not given. */
+  purchaseDate?: string;
 }): { steps: Step[]; link: { purchase_id: string; reference: string } | null } {
   if (!params.choice.record || params.quantity <= 0) return { steps: [], link: null };
   // "Keep stock and purchases in step" is off on this device.
@@ -471,7 +477,7 @@ export function purchaseSteps(params: {
             p_branch_id: params.branchId,
             p_purchase_number: number,
             p_items: [{ id: newId(), product_id: params.product.id, quantity: round(params.quantity) }],
-            p_purchase_date: localDateString(),
+            p_purchase_date: params.purchaseDate ?? localDateString(),
             p_notes: params.notes,
           },
         },
@@ -480,7 +486,7 @@ export function purchaseSteps(params: {
     };
   }
   const total = round(params.quantity * params.unitCost);
-  const paid = params.choice.paidInFull ? total : 0;
+  const paid = params.choice.paidInFull ? total : round(Math.min(Math.max(params.choice.amountPaid ?? 0, 0), total));
   const owed = round(Math.max(0, total - paid));
   const status: PaymentStatus = paid >= total ? "paid" : paid > 0 ? "partial" : "credit";
   const steps: Step[] = [];
@@ -489,7 +495,9 @@ export function purchaseSteps(params: {
   let supplierId: string | null = null;
   if (supplierName) {
     const key = supplierName.toLowerCase();
-    const existing = params.suppliers.find((s) => s.name.replace(/\s+/g, " ").trim().toLowerCase() === key);
+    const existing =
+      params.suppliers.find((s) => params.choice.supplierId && s.id === params.choice.supplierId) ??
+      params.suppliers.find((s) => s.name.replace(/\s+/g, " ").trim().toLowerCase() === key);
     supplierId = existing?.id ?? newId();
     if (!existing) {
       steps.push({
@@ -513,7 +521,7 @@ export function purchaseSteps(params: {
       amount_owed: owed,
       payment_status: status,
       notes: params.notes,
-      purchase_date: localDateString(),
+      purchase_date: params.purchaseDate ?? localDateString(),
       recorded_by: params.userId,
       created_at: params.timestamp,
       updated_at: params.timestamp,
@@ -583,6 +591,8 @@ export function buildNewProduct(input: {
   staff?: boolean;
   /** The stock history note for the opening stock (default "Opening stock"). */
   openingNote?: string;
+  /** The day the goods came in (said by voice). */
+  purchaseDate?: string;
 }): Batch {
   const timestamp = nowIso();
   const productId = newId();
@@ -620,6 +630,7 @@ export function buildNewProduct(input: {
     choice: input.purchase,
     suppliers: input.suppliers,
     notes: `Opening stock for ${input.product.name.trim()}`,
+    purchaseDate: input.purchaseDate,
     timestamp,
     staff: input.staff,
   });
@@ -677,6 +688,10 @@ export function buildRestock(input: {
   sellingPrice?: number;
   purchase: PurchaseChoice;
   suppliers: Supplier[];
+  /** The day the goods came in (said by voice). */
+  purchaseDate?: string;
+  /** The stock history note (default "Restocked from inventory."). */
+  notes?: string;
 }): Batch {
   const timestamp = nowIso();
   const qty = round(input.quantity);
@@ -698,9 +713,10 @@ export function buildRestock(input: {
     choice: input.purchase,
     suppliers: input.suppliers,
     notes: `Restock of ${input.product.name}`,
+    purchaseDate: input.purchaseDate,
     timestamp,
   });
-  const note = "Restocked from inventory.";
+  const note = input.notes ?? "Restocked from inventory.";
   const steps: Step[] = [
     ...purchase.steps,
     { op: "product_prices", id: input.product.id, cost_price: nextCost, selling_price: input.sellingPrice ?? input.product.selling_price },

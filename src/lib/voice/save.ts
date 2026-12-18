@@ -1,8 +1,8 @@
 "use client";
 
-// Saving approved voice drafts (the phone's lib/voice/execute.ts) through the
-// same builders as the web's own forms, so a voice record is exactly what the
-// form would have saved. Each draft's batches are built once and kept by the
+// Saving approved voice drafts (the phone's lib/voice/execute.ts). Each draft
+// is turned into exactly what the manual form would save (./engine/records,
+// the same code the phone uses) and saved through the web's own builders. Each draft's batches are built once and kept by the
 // draft's key: a double click or a retry after a slow network sends the same
 // batch again, which the server applies only once.
 
@@ -23,13 +23,11 @@ import {
   type Batch,
   type Step,
 } from "@/lib/data/save";
-import { getDefaultBundleSize, getSaleUnitOption, usesCustomBundleSize } from "@/lib/shared/saleUnits";
-import type { CartItem, Customer, CustomerDebt, PaymentStatus, Product, RevenueActivity, Supplier } from "@/lib/shared/types";
+import type { CartItem, Customer, CustomerDebt, Product, RevenueActivity, Supplier } from "@/lib/shared/types";
+import { debtFields, expenseFields, repaymentFields, saleFields, stockFields } from "./engine/records";
 import type { VoiceDraft } from "./types";
 
-const round2 = (n: number) => Number(n.toFixed(2));
 const money = (n: number) => `₦${Math.round(n).toLocaleString("en-NG")}`;
-const dayToIso = (day?: string) => (day ? new Date(`${day}T12:00:00`).toISOString() : undefined);
 
 export interface SaveContext {
   businessId: string;
@@ -149,61 +147,31 @@ function buildFor(draft: VoiceDraft, ctx: SaveContext, transcript: string): { ba
   const base = { businessId: ctx.businessId, branchId: ctx.branchId, userId: ctx.userId };
   switch (draft.kind) {
     case "sale": {
-      const cart: CartItem[] = draft.lines.map((line) => {
-        const product = productById(ctx, line.productId);
-        const bundle = getDefaultBundleSize(product);
-        const option = getSaleUnitOption(product, line.unit, bundle);
-        return {
-          product,
-          quantity: line.quantity,
-          stock_quantity: round2(line.quantity * option.stockFactor),
-          sale_unit: line.unit,
-          unit_price: line.unitPrice,
-          discount_amount: 0,
-          total_price: round2(line.unitPrice * line.quantity),
-          bundle_size: bundle,
-          base_sale_unit: product.unit,
-          uses_custom_bundle: usesCustomBundleSize(product),
-        };
-      });
-      const paymentStatus: PaymentStatus = draft.amountPaid >= draft.total ? "paid" : draft.amountPaid > 0 ? "partial" : "credit";
-      const batch = buildSale({
-        ...base,
-        cart,
-        customerName: draft.customer?.name ?? "",
-        customerPhone: "",
-        customers: ctx.customers,
-        paymentMethod: draft.paymentMethod,
-        cashAmount: draft.paymentMethod === "mixed" ? draft.cashAmount : undefined,
-        transferAmount: draft.paymentMethod === "mixed" ? draft.transferAmount : undefined,
-        subtotal: draft.subtotal,
-        discountAmount: draft.discount,
-        totalAmount: draft.total,
-        amountPaid: draft.amountPaid,
-        amountOwed: draft.amountOwed,
-        paymentStatus,
-        dueDate: draft.amountOwed > 0 ? draft.dueDate : undefined,
-        createdAt: dayToIso(draft.date),
-      });
+      // The same cart, totals and payment status the sale form saves (./engine/records).
+      const fields = saleFields(draft, (id) => productById(ctx, id));
+      const batch = buildSale({ ...base, ...fields, cart: fields.cart as CartItem[], customers: ctx.customers });
       return {
         batches: [batch],
-        summary: `Sale ${batch.saleNumber} · ${money(draft.total)}${draft.amountOwed > 0 ? ` (${money(draft.amountOwed)} owed)` : ""}`,
+        summary: `Sale ${batch.saleNumber} · ${money(fields.totalAmount)}${fields.amountOwed > 0 ? ` (${money(fields.amountOwed)} owed)` : ""}`,
       };
     }
     case "add_stock": {
       if (!ctx.canManageStock) throw new Error("Only an owner or manager can add stock.");
-      const purchase = { record: true, supplierName: draft.supplier ?? "", paidInFull: true };
-      const batches = draft.lines.map((line) => {
+      const fields = stockFields(draft);
+      // One purchase per product, as the stock screen records it.
+      const batches = fields.lines.map((line) => {
         if (line.isNew || !line.productId) {
           return buildNewProduct({
             ...base,
             product: { name: line.name, unit: line.unit, cost_price: line.unitCost, selling_price: line.sellingPrice, reorder_level: 5, is_service: false },
             openingQuantity: line.quantity,
-            purchase,
+            purchase: line.purchase,
+            purchaseDate: fields.purchaseDate,
             suppliers: ctx.suppliers,
           });
         }
-        if (line.costChoiceNeeded && !line.costStrategy) throw new Error(`Choose how to value ${line.name} at the new buying price.`);
+        const source = draft.lines.find((l) => l.productId === line.productId);
+        if (source?.costChoiceNeeded && !source.costStrategy) throw new Error(`Choose how to value ${line.name} at the new buying price.`);
         const product = productById(ctx, line.productId);
         return buildRestock({
           ...base,
@@ -211,54 +179,55 @@ function buildFor(draft: VoiceDraft, ctx: SaveContext, transcript: string): { ba
           currentStock: branchStock(product, ctx.branchId),
           quantity: line.quantity,
           unitCost: line.unitCost,
-          costStrategy: line.costStrategy ?? "new",
-          sellingPrice: line.sellingFrom === "said" ? line.sellingPrice : undefined,
-          purchase,
+          costStrategy: line.costStrategy,
+          sellingPrice: line.sellingSaid ? line.sellingPrice : undefined,
+          purchase: line.purchase,
+          purchaseDate: fields.purchaseDate,
           suppliers: ctx.suppliers,
+          notes: "Restocked by voice.",
         });
       });
       const count = draft.lines.reduce((n, l) => n + l.quantity, 0);
       const unit = draft.lines.length === 1 ? draft.lines[0].unit : "item";
-      return { batches, summary: `Stock added · ${count} ${unit}${count === 1 ? "" : "s"}` };
-    }
-    case "new_debt":
       return {
-        batches: [
-          buildDebt({
-            businessId: ctx.businessId,
-            branchId: ctx.branchId,
-            customerName: draft.customer.name,
-            customerPhone: "",
-            customers: ctx.customers,
-            amount: draft.amount,
-            dueDate: draft.dueDate,
-            notes: draft.note || `By voice: "${transcript.slice(0, 160)}"`,
-          }),
-        ],
-        summary: `Debt · ${draft.customer.name} owes ${money(draft.amount)}`,
+        batches,
+        summary: `Stock added · ${count} ${unit}${count === 1 ? "" : "s"}${draft.amountOwed > 0 ? ` (${money(draft.amountOwed)} owed to ${draft.supplier})` : ""}`,
       };
+    }
+    case "new_debt": {
+      const fields = debtFields(draft, transcript);
+      return {
+        batches: [buildDebt({ businessId: ctx.businessId, branchId: ctx.branchId, ...fields, customerPhone: fields.customerPhone ?? "", customers: ctx.customers })],
+        summary: `Debt · ${fields.customerName} owes ${money(fields.amount)}`,
+      };
+    }
     case "debt_payment": {
-      const batches = draft.allocations.map((part) => {
+      const parts = repaymentFields(draft);
+      // Check every debt first, so a changed debt stops the whole payment, not half of it.
+      const debts = parts.map((part) => {
         const debt = ctx.debts.find((d) => d.id === part.debtId);
-        if (!debt) throw new Error(`${draft.customer.name}'s debt changed. Close this and try again.`);
-        return buildRepayment({ userId: ctx.userId, debt, amount: part.amount, paymentMethod: draft.paymentMethod, notes: "Recorded by voice" });
+        if (!debt || Number(debt.balance) + 0.001 < part.amount) throw new Error(`${draft.customer.name}'s debt changed. Close this and try again.`);
+        return debt;
       });
+      const batches = parts.map((part, i) =>
+        buildRepayment({
+          userId: ctx.userId,
+          debt: debts[i],
+          amount: part.amount,
+          paymentMethod: part.paymentMethod,
+          cashAmount: part.cashAmount,
+          transferAmount: part.transferAmount,
+          paymentAccountId: part.paymentAccountId,
+          bankName: part.bankName,
+          notes: part.notes,
+        }),
+      );
       return { batches, summary: `Payment · ${draft.customer.name} paid ${money(draft.amount)}` };
     }
-    case "expense":
-      return {
-        batches: [
-          buildExpense({
-            ...base,
-            category: draft.category,
-            description: draft.description,
-            amount: draft.amount,
-            paymentMethod: draft.paymentMethod,
-            expenseDate: draft.date ?? localDateString(),
-          }),
-        ],
-        summary: `Expense · ${draft.description} ${money(draft.amount)}`,
-      };
+    case "expense": {
+      const fields = expenseFields(draft, localDateString());
+      return { batches: [buildExpense({ ...base, ...fields })], summary: `Expense · ${fields.description} ${money(fields.amount)}` };
+    }
   }
 }
 
