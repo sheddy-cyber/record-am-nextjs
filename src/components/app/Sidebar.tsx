@@ -24,19 +24,17 @@ import { outboxCounts } from "./SyncStatus";
 import ThemeSwitch from "./ThemeSwitch";
 
 /* ── Open or folded ─────────────────────────────────────────────────────────
-   Folded to icons on smaller laptops (under 1280px) so the page gets the room,
-   open on wider screens, unless the person has chosen one; the choice is kept. */
+   Open on every desktop screen until the person folds it; the choice is kept. */
 
 const PREF_KEY = "record-am:sidebar";
 const PREF_EVENT = "ra:sidebar";
-type Pref = "auto" | "open" | "folded";
+type Pref = "open" | "folded";
 
 const readPref = (): Pref => {
   try {
-    const v = localStorage.getItem(PREF_KEY);
-    return v === "open" || v === "folded" ? v : "auto";
+    return localStorage.getItem(PREF_KEY) === "folded" ? "folded" : "open";
   } catch {
-    return "auto";
+    return "open";
   }
 };
 const subscribePref = (cb: () => void) => {
@@ -47,17 +45,9 @@ const subscribePref = (cb: () => void) => {
     window.removeEventListener(PREF_EVENT, cb);
   };
 };
-const WIDE = "(min-width: 1280px)";
-const subscribeWide = (cb: () => void) => {
-  const mq = window.matchMedia(WIDE);
-  mq.addEventListener("change", cb);
-  return () => mq.removeEventListener("change", cb);
-};
-
 function useFolded() {
-  const pref = useSyncExternalStore(subscribePref, readPref, () => "auto" as Pref);
-  const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => true);
-  const folded = pref === "folded" || (pref === "auto" && !wide);
+  const pref = useSyncExternalStore(subscribePref, readPref, () => "open" as Pref);
+  const folded = pref === "folded";
   const toggle = useCallback(() => {
     try {
       localStorage.setItem(PREF_KEY, folded ? "open" : "folded");
