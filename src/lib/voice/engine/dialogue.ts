@@ -103,9 +103,15 @@ export function startTurn(text: string, ctx: EngineContext, reading?: Reading): 
 // reading is used only when it adds nothing that wasn't said, and it gets
 // further: a finished card beats a question, a question beats "couldn't tell".
 
-/** How far a turn got: a finished record beats a question, a question about the record beats "what kind of record?". */
+/**
+ * How far a turn got: a finished record beats a question; a question about the
+ * goods ("How many bicycles?") beats "What goods came in?", which beats "What
+ * kind of record?".
+ */
 export function turnProgress(t: Turn): number {
-  return t.status === 'ready' ? 3 : t.status === 'ask' ? (t.question.slot.field === 'action' ? 1 : 2) : t.status === 'unsupported' ? 0 : -1;
+  if (t.status === 'ready') return 3;
+  if (t.status === 'ask') return t.question.slot.field === 'action' ? 1 : t.question.slot.field === 'items' ? 1.5 : 2;
+  return t.status === 'unsupported' ? 0 : -1;
 }
 
 /** The rules would ask a question, or couldn't tell what it was: worth asking the language model too. */

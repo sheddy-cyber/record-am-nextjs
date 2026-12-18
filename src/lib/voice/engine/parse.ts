@@ -534,10 +534,14 @@ function lockKnownNames(toks: Tok[], people: EnginePerson[]): Set<number> {
 }
 
 /** Is there a verb right after (subject) or a "to/from/for" right before (object)? */
+/** "… to stock", "… to goods": where goods go, not someone coming to stock. */
+const GOODS_PLACE = new Set(['stock', 'goods', 'delivery', 'supplies', 'inventory']);
+
 function isNameSlot(toks: Tok[], start: number, end: number): boolean {
   let k = end;
   while (toks[k] && ACTOR_GAP.has(toks[k].w)) k++;
-  if (toks[k] && isActorVerb(toks[k].w)) return true;
+  // "Emeka came to buy" is a name; "add bicycle to stock" is goods.
+  if (toks[k] && isActorVerb(toks[k].w) && !(GOODS_PLACE.has(toks[k].w) && toks[k - 1]?.w === 'to')) return true;
   const before = toks[start - 1]?.w;
   if (before && ['to', 'for', 'from', 'customer', 'called', 'named', 'is', 'name', 'supplier', 'by', 'with', 'give', 'gave', 'lent', 'lend', 'loan'].includes(before)) {
     // "for 5000" is a price; "for Ada" is a person.
@@ -714,10 +718,35 @@ function findPeople(toks: Tok[], cls: Cls[], ctx: ReadContext, correctionAt: Set
 // ─── Items not in the product list ──────────────────────────────────────────
 
 /** "2 bags of cement", "10 cartons of Hollandia": the words after a count and unit. */
+/** Words goods are named right after: "sold bicycle", "add sugar to stock", "restock a bicycle". */
+const GOODS_VERBS = new Set([
+  ...SALE_WORDS, 'add', 'added', 'adding', 'adds', 'restock', 'restocked', 'restocking', 'restocks', 'stocked', 'received', 'receive',
+  'bought', 'buy', 'buys', 'purchased', 'purchase', 'supplied', 'delivered',
+]);
+/** Words between such a verb and the goods: "a", "some", "new product". */
+const BEFORE_GOODS = new Set(['a', 'an', 'the', 'some', 'new', 'more', 'extra', 'fresh', 'product', 'item', 'one', 'my']);
+/** Not goods, though said after "collected", "received": money and debts. */
+const NOT_GOODS = new Set(['money', 'cash', 'payment', 'payments', 'balance', 'debt', 'change', 'credit', 'transfer', 'deposit']);
+
 function findUnknownItems(toks: Tok[], cls: Cls[]): ItemSpan[] {
   const out: ItemSpan[] = [];
   const n = toks.length;
+  // Words only: a measure ("500ml of groundnut oil") is read with the goods after it.
+  const nameLike = (k: number) => cls[k] === 'content' && /^[a-z]+$/.test(toks[k].w) && !EXPENSE_WORDS[toks[k].w] && !NOT_GOODS.has(toks[k].w) && !TITLES.has(toks[k].w);
   for (let k = 0; k < n; k++) {
+    // Goods named without a count, right after the verb: "add bicycle to stock", "I sold a bicycle".
+    if (GOODS_VERBS.has(toks[k].w) && cls[k] === 'cue') {
+      let s = k + 1;
+      while (s < n && !toks[s].pause && (BEFORE_GOODS.has(toks[s].w) || cls[s] === 'unit') && cls[s] !== 'num') s++;
+      let e = s;
+      while (e < n && e - s < 3 && nameLike(e) && !(e > s && toks[e].pause)) e++;
+      // "Sold Chinedu 2 bags of rice", "Sold Chinedu rice": a new name, then the goods.
+      const goodsAfter = cls[e] === 'product' || (toks[e]?.num !== undefined && ['unit', 'product', 'content'].includes(cls[e + 1] ?? ''));
+      if (e > s && !goodsAfter && !out.some((o) => s < o.end && o.start < e)) {
+        out.push({ start: s, end: e, words: toks.slice(s, e).map((t) => t.w) });
+        continue;
+      }
+    }
     if (cls[k] !== 'num' && !(['a', 'an'].includes(toks[k].w) && cls[k + 1] === 'unit')) continue;
     if (toks[k].money) continue;
     let s = k + 1;

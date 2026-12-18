@@ -557,7 +557,9 @@ function stockDraft(c: Command, ci: number, ctx: BuildContext): StockDraft {
     const name = p ? p.name : singularName(titleCase(it.name));
     if (!(it.quantity && it.quantity > 0)) {
       const unit = it.unit ? plural(2, canonUnit(it.unit)) : p ? plural(2, p.unit) : '';
-      throw new Ask(`How many ${unit ? `${unit} of ` : ''}${name} came in?`, { field: 'quantity', cmd: ci, item: ii });
+      // A new item said as one word, with no unit: "How many bicycles came in?"
+      const what = unit ? `${unit} of ${name}` : !p && /^[a-z]+$/i.test(name) ? plural(2, name.toLowerCase()) : name;
+      throw new Ask(`How many ${what} came in?`, { field: 'quantity', cmd: ci, item: ii });
     }
     let factor = 1;
     const unit = p ? p.unit : canonUnit(it.unit) || 'piece';
