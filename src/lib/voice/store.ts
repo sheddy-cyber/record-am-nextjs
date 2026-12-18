@@ -22,7 +22,7 @@
 import { useSyncExternalStore } from "react";
 import { dbMessage } from "@/lib/client/db";
 import { engineContext, readWithModel, rememberAliases, transcribe, VoiceError, type VoiceData } from "./client";
-import { answerTurn, chooseOption, startTurn, withCardEdit, withoutCard, type Pending, type Turn } from "./engine/dialogue";
+import { answerTurn, chooseOption, startTurn, wantsModel, withCardEdit, withModelReading, withoutCard, type Pending, type Turn } from "./engine/dialogue";
 import { createEndpointer, type EndpointEvent } from "./endpointer";
 import { blobToBase64, canRecord, openMicrophone, speak, startRecording, stopSpeaking, type Recording } from "./recorder";
 import { saveVoiceDraft, undoVoiceRecord, type SaveContext, type SavedVoiceRecord } from "./save";
@@ -163,15 +163,6 @@ function dropRecording() {
   rec?.cancel();
 }
 
-/** How far a turn got: a finished record beats a question, a question beats "couldn't tell". */
-const progress = (t: Turn) =>
-  t.status === "ready" ? 3 : t.status === "ask" ? (t.question.slot.field === "action" ? 1 : 2) : t.status === "unsupported" ? 0 : -1;
-
-/** The engine could not make sense of the sentence: worth asking the language model. */
-const needsModel = (t: Turn) =>
-  (t.status === "unsupported" && !t.final) ||
-  (t.status === "ask" && (t.question.slot.field === "action" || (t.question.slot.field === "items" && t.state.unknown.length > 0)));
-
 /** Shows the result of a turn: a question, the cards, or why it couldn't be recorded. */
 function show(turn: Turn, mySession: number, answering: boolean) {
   if (mySession !== session) return;
@@ -215,15 +206,13 @@ async function understand(text: string, mySession: number, answering: boolean, s
     return;
   }
   let turn = startTurn(text, engineContext(shop));
-  if (needsModel(turn)) {
-    // A second reading from the language model; the engine's own stands if it is no better.
+  if (wantsModel(turn)) {
+    // About to ask a question, or lost: the language model reads it too. Its reading
+    // is used only if it gets further and adds nothing that wasn't said.
     try {
       const reading = await readWithModel({ text, data: shop, signal });
       if (mySession !== session) return;
-      if (reading) {
-        const modelTurn = startTurn(text, engineContext(shop), reading);
-        if (progress(modelTurn) > progress(turn)) turn = modelTurn;
-      }
+      if (reading) turn = withModelReading(text, turn, reading, engineContext(shop));
     } catch {
       // Offline, busy or the service had a problem: keep the engine's reading.
     }

@@ -13,7 +13,7 @@
 import { buildDrafts, type BuildContext, type BuildResult } from './build';
 import { cloneCommand, emptyCommand, emptyItem, type Command, type CommandItem, type Reading, type VoiceAction } from './command';
 import { findDates } from './dates';
-import { CANCEL_PHRASES, CASH_WORDS, EXPENSE_WORDS, FILLERS, NO, ORDINAL_WORDS, POS_WORDS, TRANSFER_WORDS, YES } from './lexicon';
+import { CANCEL_PHRASES, CASH_WORDS, CREDIT_PHRASES, EXPENSE_WORDS, FILLERS, NO, ORDINAL_WORDS, OWE_WORDS, POS_WORDS, STOP, TITLES, TRANSFER_WORDS, YES } from './lexicon';
 import { pickProduct, productCandidates, personFit, wordSim } from './match';
 import { readUtterance, type ReadContext } from './parse';
 import { normalizeText, titleCase, tokenize, type Tok } from './text';
@@ -94,6 +94,95 @@ export function startTurn(text: string, ctx: EngineContext, reading?: Reading): 
     return { status: 'unsupported', state, message: text.trim() ? "I couldn't tell what to record from that." : "I didn't hear anything." };
   }
   return finish(state, buildDrafts(state.commands, ctx));
+}
+
+// ─── The language model's reading ───────────────────────────────────────────
+//
+// The rules above read every sentence first. When they would ask a question
+// (or can't make sense of it at all), the language model reads it too. Its
+// reading is used only when it adds nothing that wasn't said, and it gets
+// further: a finished card beats a question, a question beats "couldn't tell".
+
+/** How far a turn got: a finished record beats a question, a question about the record beats "what kind of record?". */
+export function turnProgress(t: Turn): number {
+  return t.status === 'ready' ? 3 : t.status === 'ask' ? (t.question.slot.field === 'action' ? 1 : 2) : t.status === 'unsupported' ? 0 : -1;
+}
+
+/** The rules would ask a question, or couldn't tell what it was: worth asking the language model too. */
+export function wantsModel(t: Turn): boolean {
+  return (t.status === 'unsupported' && !t.final) || t.status === 'ask';
+}
+
+/** Every amount said: each number token, and each figure in the text on its own ("5k and 2.5k" is 5,000 and 2,500, and 7,500 together). */
+function numbersSaid(text: string): number[] {
+  const out = tokenize(text).filter((t) => t.num !== undefined).map((t) => t.num!);
+  for (const m of text.toLowerCase().matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(k|m)?\b/g)) {
+    const n = Number(m[1].replace(/,/g, ''));
+    if (Number.isFinite(n)) out.push(m[2] === 'k' ? n * 1000 : m[2] === 'm' ? n * 1_000_000 : n);
+  }
+  return out;
+}
+
+/**
+ * Why a language model's reading can't be used, or null when it only uses what
+ * was said: every amount and count in it was said (a count of one may go
+ * unsaid), every product is named in the sentence and is the only product those
+ * words fit, every person was said, and "on credit" or a transfer/POS payment
+ * was said. The cards show what was understood, but a figure, product or person
+ * the model filled in on its own must never reach them.
+ */
+export function ungroundedReading(text: string, reading: Reading, ctx: EngineContext): string | null {
+  const nums = numbersSaid(text);
+  const words = wordsOf(text);
+  const toks = tokenize(text).filter((t) => t.num === undefined).map((t) => t.w);
+  const saidNumber = (n: number | null | undefined) => n === null || n === undefined || nums.some((x) => Math.abs(x - n) < 0.005);
+  // "On credit", "he go pay later", "he owes": nothing was paid, said without a 0.
+  const creditSaid = CREDIT_PHRASES.some((p) => hasPhrase(words, p)) || words.some((w) => OWE_WORDS.has(w));
+  // A word of a name, said as it is or split in two ("coca cola" for Cocacola).
+  const saidWord = (w: string) =>
+    toks.some((t) => wordSim(t, w) >= 0.8) || toks.some((t, i) => i + 1 < toks.length && wordSim(t + toks[i + 1], w) >= 0.86);
+  const nameSaid = (name: string) => {
+    const ws = normalizeText(name).split(' ').filter((w) => w && !STOP.has(w) && !TITLES.has(w) && !/^\d/.test(w));
+    return ws.length > 0 && ws.every(saidWord);
+  };
+  const personSaid = (name: string) => normalizeText(name).split(' ').filter((w) => w && !TITLES.has(w)).some(saidWord);
+  for (const c of reading.commands) {
+    for (const [field, v] of [['amount', c.amount], ['total', c.total], ['paid', c.paid], ['owed', c.owed], ['discount', c.discount], ['cash part', c.cashPart], ['transfer part', c.transferPart], ['percent', c.discountPercent], ['fraction', c.paidFraction]] as const) {
+      // Nothing owed and no discount add nothing; nothing paid needs credit to have been said.
+      if (v === 0 && (field === 'owed' || field === 'discount' || (field === 'paid' && creditSaid))) continue;
+      if (!saidNumber(v)) return `${field} ${v} was not said`;
+    }
+    for (const it of c.items) {
+      if (it.quantity !== null && it.quantity !== 1 && !saidNumber(it.quantity)) return `quantity ${it.quantity} was not said`;
+      for (const v of [it.unitPrice, it.lineTotal, it.sellingPrice]) if (!saidNumber(v)) return `price ${v} was not said`;
+      if (!it.name || !nameSaid(it.name)) return `"${it.name}" was not said`;
+      if (it.productId) {
+        // The words said must fit that product, and no other as well.
+        const pick = pickProduct(productCandidates(it.name, ctx.products, ctx.aliases));
+        if (pick.clear && pick.clear.id !== it.productId) return `"${it.name}" is ${pick.clear.name}`;
+        if (!pick.clear && pick.options.length > 1) return `"${it.name}" fits ${pick.options.length} products`;
+        if (!ctx.products.some((p) => p.id === it.productId)) return 'unknown product';
+      }
+    }
+    if (c.person && !personSaid(c.person)) return `${c.person} was not said`;
+    if (c.personId) {
+      const known = [...ctx.customers, ...ctx.suppliers].find((p) => p.id === c.personId);
+      if (!known || !personSaid(known.name)) return 'that person was not said';
+    }
+    if (c.supplier && !personSaid(c.supplier)) return `${c.supplier} was not said`;
+    if (c.credit && !creditSaid) return 'credit was not said';
+    if ((c.method === 'transfer' || c.method === 'mixed') && !words.some((w) => TRANSFER_WORDS.has(w)) && !(ctx.accounts ?? []).some((a) => personSaid(a.name))) return 'a transfer was not said';
+    if (c.method === 'pos' && !words.some((w) => POS_WORDS.has(w)) && !(ctx.accounts ?? []).some((a) => a.channel !== 'transfer' && personSaid(a.name))) return 'POS was not said';
+    if (c.method === 'mixed' && !words.some((w) => CASH_WORDS.has(w))) return 'cash was not said';
+  }
+  return null;
+}
+
+/** The rules' turn, or the language model's when it is grounded in what was said and gets further. */
+export function withModelReading(text: string, local: Turn, reading: Reading, ctx: EngineContext): Turn {
+  if (ungroundedReading(text, reading, ctx)) return local;
+  const model = startTurn(text, ctx, reading);
+  return turnProgress(model) > turnProgress(local) ? model : local;
 }
 
 /** Works the pending commands out again (after an edit outside the conversation). */

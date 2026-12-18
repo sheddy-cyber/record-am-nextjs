@@ -428,11 +428,21 @@ function findProducts(toks: Tok[], cls: Cls[], ctx: ReadContext, correctionAt: S
       // A number alone is a count, never a product ("five Fanta" is not Five Alive).
       if (span.every((t) => t.num !== undefined)) continue;
       const plain = span.every((t) => t.num === undefined && !isCue(t.w) && !STOP.has(t.w) && !PRONOUNS.has(t.w) && !FILLERS.has(t.w) && !(t.w in UNIT_WORDS));
+      // "5 bottles of …", "a carton of …": units and small words are not a product
+      // ("bottles of" is not Bottle Water), unless they are a product's whole name.
       const unitOnly = span.every((t) => t.w in UNIT_WORDS || STOP.has(t.w));
-      if (unitOnly && len === 1 && !ctx.products.some((p) => normalizeText(p.name) === span[0].w)) continue;
+      if (unitOnly && !ctx.products.some((p) => normalizeText(p.name) === words.join(' '))) continue;
       const cands = productCandidates(words, ctx.products, ctx.aliases);
       if (!cands.length) continue;
       const top = cands[0];
+      // A small word at either end ("of Cocacola", "Indomie and") belongs to the
+      // sentence, not the name, unless the name itself starts or ends with it.
+      const edge = (x: string, at: 'start' | 'end') => {
+        if (!STOP.has(x) || joinedName) return false;
+        const nameWordsOf = normalizeText(top.item.name).split(' ');
+        return (at === 'start' ? nameWordsOf[0] : nameWordsOf[nameWordsOf.length - 1]) !== x;
+      };
+      if (len > 1 && (edge(words[0], 'start') || edge(words[words.length - 1], 'end'))) continue;
       const exact = joinedName || ((top.score >= 0.95 || top.covers >= 0.99) && words.every((x) => inNames(x) || x.length <= 1));
       if (!plain && !exact) continue;
       // An ordinary word that only resembles part of a name is not that product.
