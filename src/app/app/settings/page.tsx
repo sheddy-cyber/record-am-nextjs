@@ -93,16 +93,16 @@ function LogoCard() {
       <div className="flex items-center gap-4">
         {logo ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={logo} alt={`${b.business.name} logo`} className="w-16 h-16 rounded-[16px] object-cover border border-ra-line bg-ra-paper-deep" />
+          <img src={logo} alt={`${b.business.name} logo`} className="w-16 h-16 shrink-0 rounded-[16px] object-cover border border-ra-line bg-ra-paper-deep" />
         ) : (
-          <span className="w-16 h-16 rounded-[16px] bg-ra-brand-tint text-ra-brand-text text-[22px] font-semibold inline-flex items-center justify-center">
+          <span className="w-16 h-16 shrink-0 rounded-[16px] bg-ra-brand-tint text-ra-brand-text text-[22px] font-semibold inline-flex items-center justify-center">
             {b.business.name.charAt(0).toUpperCase()}
           </span>
         )}
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           <p className="text-[14px] font-semibold">{logo ? "Custom Logo Active" : "No Logo Uploaded"}</p>
           <p className="text-[12.5px] text-ra-stone mt-0.5 mb-2.5">Displayed on your dashboard, business profile, and printed customer receipts. PNG, JPG or WebP, up to 5 MB.</p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="secondary" icon="upload-cloud" loading={busy === "up"} onClick={() => input.current?.click()}>
               {logo ? "Change logo" : "Upload logo"}
             </Button>

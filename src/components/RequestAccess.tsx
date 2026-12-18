@@ -6,7 +6,7 @@ import RequestForm from "./RequestForm";
 export default function RequestAccess() {
   return (
     <section id="request-access" className="scroll-mt-16">
-      <div className="mx-auto w-full max-w-[1160px] px-5 sm:px-8 py-20 lg:py-28 grid lg:grid-cols-[1fr_1.15fr] gap-12 lg:gap-16 items-start">
+      <div className="mx-auto w-full max-w-[1160px] px-5 sm:px-8 py-20 lg:py-28 grid grid-cols-1 lg:grid-cols-[1fr_1.15fr] gap-12 lg:gap-16 items-start">
         <div className="lg:sticky lg:top-24">
           <p className="text-[13.5px] font-semibold text-ra-brand-text mb-3">Request access</p>
           <h2 className="text-[32px] sm:text-[42px] leading-[1.08] font-semibold tracking-[-1.4px]">Start keeping better records.</h2>

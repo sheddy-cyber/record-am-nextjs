@@ -80,7 +80,7 @@ export default function CustomersPage() {
           <EmptyRow text={people.length === 0 ? "No customers yet. They're added when you record a sale with a customer's name, or here." : "No customer matches that."} />
         </div>
       ) : (
-        <ul className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
           {shown.map((c) => (
             <li key={c.id}>
               <Link href={`/app/customers/view?id=${c.id}`} className="block rounded-[18px] bg-ra-card border border-ra-line p-4 hover:border-ra-line-strong transition-colors">

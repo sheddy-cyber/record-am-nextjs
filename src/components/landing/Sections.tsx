@@ -30,7 +30,7 @@ function Heading({ children, className = "" }: { children: React.ReactNode; clas
 export function Hero() {
   return (
     <section className="relative overflow-hidden">
-      <div className={`${wrap} grid lg:grid-cols-[1fr_auto] items-center gap-14 lg:gap-20 pt-10 sm:pt-16 pb-20 lg:pb-28`}>
+      <div className={`${wrap} grid grid-cols-1 lg:grid-cols-[1fr_auto] items-center gap-14 lg:gap-20 pt-10 sm:pt-16 pb-20 lg:pb-28`}>
         <div className="max-w-[600px]">
           <p className="inline-flex items-center gap-2 h-8 pl-2.5 pr-3.5 rounded-full bg-ra-paper-deep text-[13px] font-medium text-ra-graphite mb-7">
             <span className="w-2 h-2 rounded-full bg-ra-spark" />
@@ -140,7 +140,7 @@ export function Features() {
             Built around how shops in Nigeria actually trade: quick sales, credit customers, cash at the end of the day.
           </p>
         </div>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
           {FEATURES.map((f) => (
             <article key={f.title} className="rounded-[22px] bg-ra-paper border border-ra-line p-6 sm:p-7">
               <span className="w-11 h-11 rounded-[14px] bg-ra-brand-tint text-ra-brand-text inline-flex items-center justify-center">
@@ -153,7 +153,7 @@ export function Features() {
         </div>
         <div className="mt-10 rounded-[22px] bg-ra-paper-deep p-6 sm:p-7">
           <p className="text-[15px] font-semibold mb-3">Also in the app</p>
-          <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2.5">
+          <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2.5">
             {MORE.map((m) => (
               <li key={m} className="flex items-center gap-2 text-[15px] text-ra-graphite">
                 <Icon name="check-circle" size={18} className="text-ra-brand-text" />
@@ -171,7 +171,7 @@ export function Features() {
 
 export function Offline() {
   return (
-    <section className={`${wrap} py-20 lg:py-28 grid lg:grid-cols-2 gap-12 lg:gap-20 items-center`}>
+    <section className={`${wrap} py-20 lg:py-28 grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-center`}>
       <div>
         <Eyebrow>No network? No problem</Eyebrow>
         <Heading>Keep selling when the network drops.</Heading>
@@ -239,7 +239,7 @@ const WEB = [
 export function WebApp() {
   return (
     <section id="web-app" className="scroll-mt-16 bg-ra-hero text-white">
-      <div className={`${wrap} py-20 lg:py-28 grid lg:grid-cols-[1.1fr_1fr] gap-12 lg:gap-20 items-center`}>
+      <div className={`${wrap} py-20 lg:py-28 grid grid-cols-1 lg:grid-cols-[1.1fr_1fr] gap-12 lg:gap-20 items-center`}>
         <div>
           <p className="text-[13.5px] font-semibold text-ra-spark mb-3">On your computer too</p>
           <h2 className="text-[32px] sm:text-[42px] leading-[1.08] font-semibold tracking-[-1.4px]">The same records, on a bigger screen.</h2>
@@ -256,7 +256,7 @@ export function WebApp() {
             </a>
           </div>
         </div>
-        <ul className="grid sm:grid-cols-2 gap-3">
+        <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {WEB.map((w) => (
             <li key={w.text} className="rounded-[18px] bg-white/[0.06] border border-white/10 px-4 py-4 flex items-center gap-3 text-[15px]">
               <span className="w-9 h-9 rounded-[11px] bg-white/10 inline-flex items-center justify-center shrink-0 [--ra-icon-cut:#001219]">
@@ -307,7 +307,7 @@ const FAQS = [
 export function Faq() {
   return (
     <section id="faq" className="scroll-mt-20 bg-ra-card border-b border-ra-line">
-      <div className={`${wrap} py-20 lg:py-28 grid lg:grid-cols-[1fr_1.5fr] gap-10 lg:gap-20`}>
+      <div className={`${wrap} py-20 lg:py-28 grid grid-cols-1 lg:grid-cols-[1fr_1.5fr] gap-10 lg:gap-20`}>
         <div>
           <Eyebrow>Questions</Eyebrow>
           <Heading>Good to know.</Heading>

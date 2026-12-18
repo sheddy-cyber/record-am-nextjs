@@ -254,7 +254,7 @@ function Requests({ data, busy, act, createInvite }: { data: Overview; busy: str
         </select>
       </div>
       {rows.length === 0 && <p className="text-ra-stone text-[15px]">No requests here.</p>}
-      <div className="grid gap-3">
+      <div className="grid grid-cols-1 gap-3">
         {rows.map((r) => {
           const phone = !isEmail(r.contact) ? waNumber(r.contact) : null;
           return (
@@ -363,7 +363,7 @@ function Accounts({ data, busy, act }: { data: Overview; busy: string | null; ac
         Web access only. The phone app is not affected by anything on this page. Staff of an approved owner are approved
         automatically unless you decline or revoke them individually.
       </p>
-      <div className="grid gap-3">
+      <div className="grid grid-cols-1 gap-3">
         {rows.map((a) => {
           const inherited = a.effective_status === "approved" && a.own_status !== "approved";
           const self = a.user_id === data.me;
@@ -445,7 +445,7 @@ function Invites({ data, busy, act, createInvite }: { data: Overview; busy: stri
     <section>
       <h2 className="text-[20px] font-semibold tracking-[-0.3px] text-ra-ink mb-4">Invites</h2>
       <form
-        className="bg-ra-card border border-ra-line rounded-[18px] p-4 sm:p-5 mb-6 grid sm:grid-cols-[1fr_1fr_130px_auto] gap-3 items-end"
+        className="bg-ra-card border border-ra-line rounded-[18px] p-4 sm:p-5 mb-6 grid grid-cols-1 sm:grid-cols-[1fr_1fr_130px_auto] gap-3 items-end"
         onSubmit={async (e) => {
           e.preventDefault();
           const form = e.currentTarget;
@@ -474,7 +474,7 @@ function Invites({ data, busy, act, createInvite }: { data: Overview; busy: stri
           Create invite
         </button>
       </form>
-      <div className="grid gap-3">
+      <div className="grid grid-cols-1 gap-3">
         {data.invites.map((i) => (
           <article key={i.id} className="bg-ra-card border border-ra-line rounded-[18px] p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">

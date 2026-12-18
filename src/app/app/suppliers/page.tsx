@@ -74,7 +74,7 @@ export default function SuppliersPage() {
           <EmptyRow text={people.length === 0 ? "No suppliers yet. Add the people and companies you buy goods from." : "No supplier matches that."} />
         </div>
       ) : (
-        <ul className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
           {shown.map((s) => (
             <li key={s.id}>
               <Link href={`/app/suppliers/view?id=${s.id}`} className="block rounded-[18px] bg-ra-card border border-ra-line p-4 hover:border-ra-line-strong transition-colors">
