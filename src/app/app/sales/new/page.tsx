@@ -52,6 +52,28 @@ function toCartItem(line: Line): CartItem {
   };
 }
 
+/**
+ * More paid than the price: what was paid is the sale (there is no change), as the
+ * phone's sale form saves "Extra paid". Each line's total goes up in proportion
+ * (the last line takes the rounding), its price is that total over the quantity,
+ * and there is no discount, so the receipt shows what was paid.
+ */
+function atAmountPaid(cart: CartItem[], paid: number): CartItem[] {
+  const cartTotal = cart.reduce((s, i) => s + i.total_price, 0);
+  const totalQuantity = cart.reduce((s, i) => s + i.quantity, 0);
+  let remaining = round(paid);
+  return cart.map((item, index) => {
+    let itemTotal: number;
+    if (index === cart.length - 1) itemTotal = remaining;
+    else {
+      itemTotal = round(cartTotal > 0 ? (item.total_price / cartTotal) * paid : (item.quantity / (totalQuantity || 1)) * paid);
+      remaining = round(remaining - itemTotal);
+    }
+    const unitPrice = item.quantity > 0 ? round(itemTotal / item.quantity) : item.unit_price;
+    return { ...item, unit_price: unitPrice, total_price: itemTotal, discount_amount: 0 };
+  });
+}
+
 const priceFor = (product: Product, unit: string, bundle: number) =>
   String(round(Number(product.selling_price ?? 0) * getSaleUnitOption(product, unit, bundle).stockFactor));
 
@@ -180,10 +202,13 @@ export default function NewSalePage() {
   const cart = useMemo(() => lines.map(toCartItem), [lines]);
   const subtotal = round(cart.reduce((s, i) => s + i.total_price, 0));
   const discountAmount = Math.min(subtotal, parseAmount(discount));
-  const total = round(Math.max(0, subtotal - discountAmount));
-  const received = method === "mixed" ? parseAmount(cash) + parseAmount(transfer) : paid.trim() === "" ? total : parseAmount(paid);
+  /** What the items come to at the prices in the cart. */
+  const price = round(Math.max(0, subtotal - discountAmount));
+  const received = method === "mixed" ? parseAmount(cash) + parseAmount(transfer) : paid.trim() === "" ? price : parseAmount(paid);
+  // More paid than the price is the sale: there is no change.
+  const higher = price > 0 && received > price;
+  const total = higher ? round(received) : price;
   const amountPaid = round(Math.min(total, received));
-  const change = round(Math.max(0, received - total));
   const owed = round(Math.max(0, total - amountPaid - paidSince));
   const status = owed <= 0 ? "paid" : amountPaid + paidSince > 0 ? "partial" : "credit";
 
@@ -252,6 +277,7 @@ export default function NewSalePage() {
     const problem = stockProblem();
     if (problem) return setError(problem);
     if (owed > 0 && !customerName.trim()) return setError("Add the customer's name so the amount owed is recorded against them.");
+    const saleCart = higher ? atAmountPaid(cart, total) : cart;
     setBusy(true);
     if (editing) {
       try {
@@ -262,7 +288,7 @@ export default function NewSalePage() {
             businessId: b.business.id,
             branchId: b.branch.id,
             userId: b.userId,
-            cart,
+            cart: saleCart,
             customerName,
             customerPhone,
             customers: customers.data ?? [],
@@ -272,8 +298,8 @@ export default function NewSalePage() {
             paymentAccountId: accountUsed ? accountId : undefined,
             bankName: accountUsed ? bankName : undefined,
             notes: notes.trim() || undefined,
-            subtotal,
-            discountAmount,
+            subtotal: higher ? total : subtotal,
+            discountAmount: higher ? 0 : discountAmount,
             totalAmount: total,
             amountPaid,
             amountOwed: owed,
@@ -298,7 +324,7 @@ export default function NewSalePage() {
         businessId: b.business.id,
         branchId: b.branch.id,
         userId: b.userId,
-        cart,
+        cart: saleCart,
         customerName,
         customerPhone,
         customers: customers.data ?? [],
@@ -308,8 +334,8 @@ export default function NewSalePage() {
         paymentAccountId: accountUsed ? accountId : undefined,
         bankName: accountUsed ? bankName : undefined,
         notes: notes.trim() || undefined,
-        subtotal,
-        discountAmount,
+        subtotal: higher ? total : subtotal,
+        discountAmount: higher ? 0 : discountAmount,
         totalAmount: total,
         amountPaid,
         amountOwed: owed,
@@ -567,7 +593,11 @@ export default function NewSalePage() {
                 {naira(paidSince)}{" "}has been paid on this sale&apos;s debt since it was made. That still counts towards it.
               </Notice>
             )}
-            {change > 0 && <Notice tone="success">Give change of {naira(change)}.</Notice>}
+            {higher && (
+              <Notice tone="success">
+                {naira(received)} paid is more than the {naira(price)} price, so the sale is {naira(received)}. The prices go up to match on the record and the receipt.
+              </Notice>
+            )}
             {owed > 0 && (
               <Notice tone="warning">
                 {naira(owed)} will be owed{status === "credit" ? " (sold on credit)" : ""}. Add the customer below.
