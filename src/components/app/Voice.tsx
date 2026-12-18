@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useAppSettings } from "@/lib/client/appSettings";
 import { useEffect, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
+import { AmountInput, cleanAmount } from "@/components/app/fields";
 import Sheet from "@/components/app/Sheet";
 import Icon from "@/components/ra/Icon";
 import { Button, Notice, Spinner } from "@/components/ra/ui";
@@ -573,8 +574,8 @@ const notToday = (day?: string) => (day && day !== today().day ? day : undefined
 
 const boxClass = "h-10 rounded-[11px] border border-ra-line bg-ra-card px-2.5 text-[15px] outline-none focus:border-ra-ink";
 
-/** A number box that keeps what is being typed and reports a number when done. */
-function NumberBox({ value, onCommit, width = 96, label }: { value: number; onCommit: (n: number) => void; width?: number; label: string }) {
+/** A number box that keeps what is being typed and reports a number when done. Money shows thousands separators. */
+function NumberBox({ value, onCommit, width = 96, label, count }: { value: number; onCommit: (n: number) => void; width?: number; label: string; count?: boolean }) {
   const [text, setText] = useState(String(value));
   const [last, setLast] = useState(value);
   if (last !== value) {
@@ -588,6 +589,20 @@ function NumberBox({ value, onCommit, width = 96, label }: { value: number; onCo
       if (n !== value) onCommit(n);
     } else setText(String(value));
   };
+  if (!count) {
+    return (
+      <AmountInput
+        aria-label={label}
+        value={cleanAmount(text)}
+        onChange={setText}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === "Enter" && commit()}
+        onFocus={(e) => e.target.select()}
+        style={{ width }}
+        className={`${boxClass} text-right ra-num`}
+      />
+    );
+  }
   return (
     <input
       aria-label={label}
@@ -775,6 +790,7 @@ function DraftCard({
                   label={`Quantity of ${line.name}`}
                   value={line.quantity}
                   width={68}
+                  count
                   onCommit={(q) => onChange(recalcSale({ ...draft, lines: draft.lines.map((l, j) => (j === i ? { ...l, quantity: q } : l)) }))}
                 />
                 <span className="text-[14px] text-ra-stone">{line.unitLabel.toLowerCase()} ×</span>
@@ -863,7 +879,7 @@ function DraftCard({
                   {line.isNew && <span className="text-[12px] font-semibold text-ra-brand-text bg-ra-brand-tint rounded-full px-2 py-0.5">New product</span>}
                 </div>
                 <Row label={`Quantity (${line.unit})`}>
-                  <NumberBox label={`Quantity of ${line.name}`} value={line.quantity} width={76} onCommit={(q) => setLine({ quantity: q })} />
+                  <NumberBox label={`Quantity of ${line.name}`} value={line.quantity} width={76} count onCommit={(q) => setLine({ quantity: q })} />
                 </Row>
                 {showCosts && (
                   <Row label="Buying price each" hint={ORIGIN[line.costFrom]}>

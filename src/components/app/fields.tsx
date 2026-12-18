@@ -1,9 +1,76 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useLayoutEffect, useRef, type InputHTMLAttributes } from "react";
 import { inputClass } from "@/components/ra/ui";
 import { CURRENCY_SYMBOL } from "@/lib/shared/constants";
 import type { Customer } from "@/lib/shared/types";
+
+/** "12345.5" → "12,345.5": the naira part grouped in threes, the rest as typed. */
+export function groupAmount(raw: string): string {
+  if (!raw) return "";
+  const dot = raw.indexOf(".");
+  const whole = dot < 0 ? raw : raw.slice(0, dot);
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return dot < 0 ? grouped : `${grouped}${raw.slice(dot)}`;
+}
+
+/** What was typed, without the commas: digits and at most one decimal point. */
+export function cleanAmount(text: string): string {
+  const s = text.replace(/[^0-9.]/g, "");
+  const dot = s.indexOf(".");
+  return dot < 0 ? s : s.slice(0, dot + 1) + s.slice(dot + 1).replace(/\./g, "");
+}
+
+/** How many digits and points come before a place in the text: where the caret is, ignoring commas. */
+const marksBefore = (text: string, at: number) => text.slice(0, at).replace(/[^0-9.]/g, "").length;
+
+/**
+ * An amount box that shows thousands separators as you type ("25,000") and
+ * reports the plain number text ("25000"), so whatever reads it needs no change.
+ * The caret stays where it was, and backspace over a comma deletes the digit before it.
+ */
+export function AmountInput({
+  value,
+  onChange,
+  placeholder,
+  ...rest
+}: Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange"> & { value: string; onChange: (raw: string) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const caret = useRef<number | null>(null);
+  const shown = groupAmount(value);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const want = caret.current;
+    caret.current = null;
+    if (!el || want === null || document.activeElement !== el) return;
+    let pos = 0;
+    for (let seen = 0; pos < shown.length && seen < want; pos++) if (/[0-9.]/.test(shown[pos])) seen++;
+    el.setSelectionRange(pos, pos);
+  });
+  return (
+    <input
+      ref={ref}
+      inputMode="decimal"
+      autoComplete="off"
+      {...rest}
+      placeholder={placeholder && /^\d+(\.\d+)?$/.test(placeholder) ? groupAmount(placeholder) : placeholder}
+      value={shown}
+      onChange={(e) => {
+        const el = e.target;
+        const at = el.selectionStart ?? el.value.length;
+        let raw = cleanAmount(el.value);
+        let before = marksBefore(el.value, at);
+        if (raw === value && el.value.length < shown.length && before > 0) {
+          // Only a comma went (backspace just after it): take the digit before it instead.
+          raw = value.slice(0, before - 1) + value.slice(before);
+          before -= 1;
+        }
+        caret.current = before;
+        onChange(raw);
+      }}
+    />
+  );
+}
 
 /** Amount field with the naira sign, numeric keyboard on phones. */
 export function MoneyInput({
@@ -26,15 +93,13 @@ export function MoneyInput({
   return (
     <div className="relative">
       <span className="absolute left-4 top-1/2 -translate-y-1/2 text-ra-stone text-[16px] pointer-events-none">{CURRENCY_SYMBOL}</span>
-      <input
+      <AmountInput
         id={id}
-        inputMode="decimal"
-        autoComplete="off"
-        value={value}
+        value={cleanAmount(value)}
         required={required}
         autoFocus={autoFocus}
         placeholder={placeholder ?? "0"}
-        onChange={(e) => onChange(e.target.value.replace(/[^0-9.,]/g, ""))}
+        onChange={onChange}
         className={`${inputClass} pl-9 ra-num ${className}`}
       />
     </div>

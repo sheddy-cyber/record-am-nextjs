@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useBusiness } from "@/components/app/Business";
-import { MoneyInput } from "@/components/app/fields";
+import { AmountInput, MoneyInput } from "@/components/app/fields";
 import { LoadError } from "@/components/app/records";
 import Sheet from "@/components/app/Sheet";
 import Icon from "@/components/ra/Icon";
@@ -344,7 +344,7 @@ export default function RecordPurchasePage() {
                         </label>
                         <label className="text-[12.5px] text-ra-stone">
                           Cost each
-                          <input inputMode="decimal" value={l.cost} placeholder="0" onChange={(e) => update(l.key, { cost: e.target.value.replace(/[^0-9.]/g, "") })} className={`${inputClass} min-h-11 mt-1 ra-num`} />
+                          <AmountInput value={l.cost} placeholder="0" onChange={(v) => update(l.key, { cost: v })} className={`${inputClass} min-h-11 mt-1 ra-num`} />
                         </label>
                         {!l.product && (
                           <>
@@ -360,7 +360,7 @@ export default function RecordPurchasePage() {
                             </label>
                             <label className="text-[12.5px] text-ra-stone">
                               Selling price (optional)
-                              <input inputMode="decimal" value={l.newPrice} placeholder="Same as cost" onChange={(e) => update(l.key, { newPrice: e.target.value.replace(/[^0-9.]/g, "") })} className={`${inputClass} min-h-11 mt-1 ra-num`} />
+                              <AmountInput value={l.newPrice} placeholder="Same as cost" onChange={(v) => update(l.key, { newPrice: v })} className={`${inputClass} min-h-11 mt-1 ra-num`} />
                             </label>
                           </>
                         )}

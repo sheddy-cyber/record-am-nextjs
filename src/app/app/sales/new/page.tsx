@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { editCopyKey } from "@/components/app/SaleActions";
 import { useBusiness } from "@/components/app/Business";
-import { CustomerFields, MoneyInput, Segmented } from "@/components/app/fields";
+import { AmountInput, CustomerFields, MoneyInput, Segmented } from "@/components/app/fields";
 import BarcodeScanner, { type ScanFeedback } from "@/components/app/BarcodeScanner";
 import { AccountPicker, usePaymentAccounts } from "@/components/app/PaymentAccounts";
 import { LoadError } from "@/components/app/records";
@@ -510,7 +510,7 @@ export default function NewSalePage() {
                       </label>
                       <label className="text-[12.5px] text-ra-stone">
                         Price each
-                        <input inputMode="decimal" value={line.unitPrice} onChange={(e) => update(line.key, { unitPrice: e.target.value.replace(/[^0-9.]/g, "") })} className={`${inputClass} min-h-11 mt-1 ra-num`} />
+                        <AmountInput value={line.unitPrice} onChange={(v) => update(line.key, { unitPrice: v })} className={`${inputClass} min-h-11 mt-1 ra-num`} />
                       </label>
                       {options.length > 1 && (
                         <label className="text-[12.5px] text-ra-stone">
