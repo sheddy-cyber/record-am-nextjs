@@ -178,6 +178,8 @@ interface Settled {
   owedFrom: Origin;
   /** Total implied by what was paid and owed, when no price was said. */
   impliedTotal?: number;
+  /** More was paid than the price: what was paid is the sale (there is no change). */
+  over?: boolean;
 }
 
 /**
@@ -216,17 +218,11 @@ function settle(c: Command, ci: number, total: number, priceSaid: boolean, what:
   }
   if (paid !== null) {
     if (paid > total + 0.5) {
-      if (!priceSaid && canImply && paid <= total * 1.5 && accepted.has('paid_is_total')) {
-        return { paid, owed: 0, paidFrom: 'said', owedFrom: 'worked_out', impliedTotal: paid };
+      if (!canImply) {
+        throw new Ask(`${money(paid)} is more than the ${money(total)} for ${what}. What was the total?`, { field: 'total', cmd: ci });
       }
-      throw new Ask(
-        `${money(paid)} is more than the ${money(total)} for ${what}. What was the total?`,
-        { field: 'total', cmd: ci },
-        canImply ? [
-          { label: money(paid), value: String(paid) },
-          { label: money(total), value: String(total) },
-        ] : undefined,
-      );
+      // More paid than the price: what was paid is the sale, as the sale form saves "Extra paid".
+      return { paid, owed: 0, paidFrom: 'said', owedFrom: 'worked_out', impliedTotal: paid, over: true };
     }
     return { paid, owed: round2(total - paid), paidFrom: 'said', owedFrom: 'worked_out' };
   }
@@ -368,7 +364,7 @@ function saleDraft(c: Command, ci: number, ctx: BuildContext): SaleDraft {
   });
 
   const recalc = () => {
-    for (const l of lines) l.lineTotal = round2(l.unitPrice * l.quantity);
+    for (const l of lines) l.lineTotal = lineTotalOf(l);
     return round2(lines.reduce((n, l) => n + l.lineTotal, 0));
   };
   let subtotal = recalc();
@@ -384,6 +380,7 @@ function saleDraft(c: Command, ci: number, ctx: BuildContext): SaleDraft {
       // "3 Coke, 900 total": the price for one is worked out.
       const l = lines[0];
       l.unitPrice = round2((c.total + discountSaid()) / l.quantity);
+      l.lineTotal = round2(c.total + discountSaid());
       l.priceFrom = 'worked_out';
       subtotal = recalc();
       if (l.listPrice > 0 && !near(l.unitPrice, l.listPrice, 0.001)) notes.push(`Price worked out from the total: ${money(l.unitPrice)} each.`);
@@ -416,10 +413,27 @@ function saleDraft(c: Command, ci: number, ctx: BuildContext): SaleDraft {
   // Paid and owed.
   const priceSaid = lines.some((l) => l.priceFrom !== 'catalogue') || c.total !== null;
   const s = settle(c, ci, total, priceSaid, what, true);
-  if (s.impliedTotal !== undefined) {
+  if (s.over && s.impliedTotal !== undefined) {
+    // More paid than the price: the sale is what was paid, as the sale form saves it.
+    // No discount, and the prices go up so the record and the receipt show what was paid.
+    const dropped = discount;
+    discount = 0;
+    spreadTotal(lines, s.impliedTotal);
+    subtotal = recalc();
+    total = subtotal;
+    for (let i = notes.length - 1; i >= 0; i--) if (/discount/i.test(notes[i])) notes.splice(i, 1);
+    const l = lines[0];
+    notes.push(
+      lines.length === 1
+        ? `Price taken as ${money(l.unitPrice)}${l.quantity > 1 ? ' each' : ''}: ${money(s.impliedTotal)} was paid.`
+        : `Prices raised to match the ${money(s.impliedTotal)} paid.`,
+    );
+    if (dropped > 0) notes.push(`No discount: ${money(s.impliedTotal)} was paid, more than the price.`);
+  } else if (s.impliedTotal !== undefined) {
     if (lines.length === 1) {
       const l = lines[0];
       l.unitPrice = round2((s.impliedTotal + discount) / l.quantity);
+      l.lineTotal = round2(s.impliedTotal + discount);
       l.priceFrom = 'worked_out';
       subtotal = recalc();
       total = round2(subtotal - discount);
@@ -500,15 +514,27 @@ function saleDraft(c: Command, ci: number, ctx: BuildContext): SaleDraft {
 }
 
 /** Raises line prices in proportion so they add up to a higher total (as the sale form does). */
-function spreadTotal(lines: SaleLine[], target: number) {
+export function spreadTotal(lines: SaleLine[], target: number) {
   const current = lines.reduce((n, l) => n + l.unitPrice * l.quantity, 0);
   let left = target;
   lines.forEach((l, i) => {
     const share = i === lines.length - 1 ? left : round2(current > 0 ? ((l.unitPrice * l.quantity) / current) * target : target / lines.length);
     left = round2(left - share);
-    l.unitPrice = round2(share / l.quantity);
+    // Rounded as the sale form rounds it (toFixed), so the price matches what the form saves.
+    l.unitPrice = Number((share / l.quantity).toFixed(2));
+    // The line keeps its share to the kobo ("3 for ₦1,000" is ₦333.33 each but ₦1,000 in all).
+    l.lineTotal = share;
     l.priceFrom = 'worked_out';
   });
+}
+
+/**
+ * A line's total: quantity × price, unless the line already holds a total that
+ * the rounded price came from (a price worked out from what was paid).
+ */
+export function lineTotalOf(l: { quantity: number; unitPrice: number; lineTotal?: number }): number {
+  const exact = l.quantity * l.unitPrice;
+  return typeof l.lineTotal === 'number' && Math.abs(l.lineTotal - exact) <= Math.abs(l.quantity) * 0.005 + 1e-6 ? round2(l.lineTotal) : round2(exact);
 }
 
 function dateWarnings(date: string | null, today: string): string[] {

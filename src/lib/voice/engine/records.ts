@@ -121,6 +121,29 @@ export function saleTotals<P extends CartProduct>(
   };
 }
 
+/**
+ * The sale form's "Extra paid" (record-sale.tsx handleSave): when more than the
+ * cart total is paid, what was paid is the sale. Each line's total goes up in
+ * proportion (the last line takes the rounding), its price is that total over
+ * the quantity, and there is no discount.
+ */
+export function withHigherPayment<P extends CartProduct>(cart: CartLine<P>[], paid: number): CartLine<P>[] {
+  const cartTotal = cart.reduce((sum, item) => sum + item.total_price, 0);
+  if (!(paid > cartTotal && cartTotal > 0) || cart.length === 0) return cart;
+  const total = roundAmount(paid);
+  let remaining = total;
+  return cart.map((item, index) => {
+    let itemTotal: number;
+    if (index === cart.length - 1) itemTotal = remaining;
+    else {
+      itemTotal = roundAmount((item.total_price / cartTotal) * total);
+      remaining = roundAmount(remaining - itemTotal);
+    }
+    const unitPrice = item.quantity > 0 ? roundAmount(itemTotal / item.quantity) : item.unit_price;
+    return { ...item, unit_price: unitPrice, total_price: itemTotal, discount_amount: 0 };
+  });
+}
+
 const dayToIso = (day?: string) => (day ? new Date(`${day}T12:00:00`).toISOString() : undefined);
 
 /** The account a transfer, POS or split payment went into, as the forms save it (none for cash). */
@@ -133,9 +156,30 @@ export function saleFields<P extends CartProduct>(draft: SaleDraft, productOf: (
     draft.lines.map((l) => roundAmount(l.quantity * l.unitPrice)),
     draft.discount,
   );
-  const cart = draft.lines.map((l, i) => cartLine(productOf(l.productId), l.quantity, l.unit, discounts[i], l.unitPrice));
+  let kept = false;
+  const typed = draft.lines.map((l, i) => {
+    const line = cartLine(productOf(l.productId), l.quantity, l.unit, discounts[i], l.unitPrice);
+    // A price worked out from what was paid ("3 for ₦1,000": ₦333.33 each) keeps its line
+    // total to the kobo, as the form's "Extra paid" lines do.
+    const exact = roundAmount(l.lineTotal);
+    if (discounts[i] === 0 && exact !== line.total_price && Math.abs(l.lineTotal - l.quantity * l.unitPrice) <= Math.abs(l.quantity) * 0.005 + 1e-6) {
+      kept = true;
+      return { ...line, unit_price: l.quantity > 0 ? roundAmount(exact / l.quantity) : line.unit_price, total_price: exact };
+    }
+    return line;
+  });
   const split = draft.paymentMethod === 'mixed' ? { cash: draft.cashAmount ?? 0, transfer: draft.transferAmount ?? 0 } : undefined;
+  // More paid than the total: the sale is what was paid (there is no change), as the form saves it.
+  const cart = withHigherPayment(typed, draft.amountPaid);
+  const higher = cart !== typed;
   const totals = saleTotals(cart, draft.amountPaid, split);
+  if (higher || kept) totals.subtotal = roundAmount(totals.totalAmount + totals.discountAmount);
+  if (higher) {
+    totals.subtotal = totals.totalAmount;
+    totals.discountAmount = 0;
+    totals.amountOwed = 0;
+    totals.paymentStatus = 'paid';
+  }
   return {
     cart,
     customerName: draft.customer?.name ?? '',

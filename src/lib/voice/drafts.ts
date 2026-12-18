@@ -8,7 +8,7 @@
 // unit-tested from Node.
 // ============================================================
 
-import { accountTakes } from './engine/build';
+import { accountTakes, lineTotalOf, spreadTotal } from './engine/build';
 import { findDates } from './engine/dates';
 import { tokenize } from './engine/text';
 import type { DebtDraft, DraftAccount, Origin, PaymentDraft, SaleDraft, SaleLine, StockDraft, StockLine, VoiceDraft, VoicePayMethod } from './engine/types';
@@ -68,11 +68,21 @@ export function recalcSale(d: SaleDraft, edited?: 'paid' | 'owed'): SaleDraft {
   const lines: SaleLine[] = d.lines.map((l) => ({
     ...l,
     stockQty: round2(l.quantity * l.stockFactor),
-    lineTotal: round2(l.quantity * l.unitPrice),
+    lineTotal: lineTotalOf(l),
   }));
-  const subtotal = round2(lines.reduce((n, l) => n + l.lineTotal, 0));
-  const discount = clamp(round2(d.discount), 0, subtotal);
-  const total = round2(subtotal - discount);
+  let subtotal = round2(lines.reduce((n, l) => n + l.lineTotal, 0));
+  let discount = clamp(round2(d.discount), 0, subtotal);
+  let total = round2(subtotal - discount);
+  const raised: string[] = [];
+  if (edited === 'paid' && total > 0 && d.amountPaid > total + 0.005) {
+    // More paid than the total: what was paid is the sale, as the sale form saves "Extra paid":
+    // no discount, and the prices go up in proportion.
+    discount = 0;
+    spreadTotal(lines, round2(d.amountPaid));
+    subtotal = round2(lines.reduce((n, l) => n + l.lineTotal, 0));
+    total = subtotal;
+    raised.push(`Prices raised to match the ${money(d.amountPaid)} paid.`);
+  }
   let amountPaid: number;
   let amountOwed: number;
   let paidFrom: Origin = d.paidFrom;
@@ -127,7 +137,7 @@ export function recalcSale(d: SaleDraft, edited?: 'paid' | 'owed'): SaleDraft {
     issues: checks.issues,
     warnings: [...warnings, ...checks.warnings],
     // "Quantity taken as 1" stays until no line is 1 any more (it was changed on the card).
-    notes: (edited ? d.notes.filter((n) => !STALE_NOTE.test(n)) : d.notes).filter((n) => !QUANTITY_NOTE.test(n) || lines.some((l) => l.quantity === 1)),
+    notes: [...(edited ? d.notes.filter((n) => !STALE_NOTE.test(n) && !(raised.length && /discount/i.test(n))) : d.notes).filter((n) => !QUANTITY_NOTE.test(n) || lines.some((l) => l.quantity === 1)), ...raised],
   };
 }
 

@@ -579,6 +579,9 @@ function findAccounts(toks: Tok[], cls: Cls[], ctx: ReadContext): AccountSpan[] 
     if (ACCOUNT_BEFORE.has(toks[p]?.w ?? '')) return true;
     if (['my', 'our', 'the'].includes(toks[p]?.w ?? '')) p--;
     if (ACCOUNT_PREP.has(toks[p]?.w ?? '') && (moveWord(p - 1) || moveWord(p - 2) || moveWord(p - 3))) return true;
+    // A part of a payment sent there: "paid 12000 cash and 12000 to GTB".
+    const amount = toks[p - 1];
+    if (['to', 'into', 'in', 'na'].includes(toks[p]?.w ?? '') && amount?.num !== undefined && (amount.money || amount.num >= 50) && toks.slice(0, p - 1).some((t) => CASH_WORDS.has(t.w) || PAY_WORDS.has(t.w) || TRANSFER_WORDS.has(t.w))) return true;
     // "transfer, Zenith" / "Zenith transfer" (not "on the first, transfer").
     return payWord(start - 1) || (payWord(end) && !toks[end].pause);
   };
