@@ -8,7 +8,9 @@
 
 export type {
   DebtDraft,
+  DraftAccount,
   DraftPerson,
+  EngineAccount as VoiceAccount,
   ExpenseDraft,
   Origin,
   PaymentAllocation,

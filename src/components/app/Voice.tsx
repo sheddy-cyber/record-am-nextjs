@@ -13,15 +13,17 @@ import { useBusiness } from "@/components/app/Business";
 import Sheet from "@/components/app/Sheet";
 import Icon from "@/components/ra/Icon";
 import { Button, Notice, Spinner } from "@/components/ra/ui";
+import { usePaymentAccounts } from "@/components/app/PaymentAccounts";
+import { accountLabel, accountsFor } from "@/lib/data/paymentAccounts";
 import { fetchCustomers, fetchOpenDebts, fetchSuppliers } from "@/lib/data/queries";
 import { useLoader } from "@/lib/data/useLoader";
 import { EXPENSE_CATEGORIES } from "@/lib/shared/constants";
-import type { Customer, Supplier } from "@/lib/shared/types";
+import type { Customer, PaymentAccount, Supplier } from "@/lib/shared/types";
 import { today } from "@/lib/voice/client";
-import { draftProblems, readDay, reallocatePayment, recalcSale, recalcStock, withDebtCustomer, withSplit } from "@/lib/voice/drafts";
+import { draftProblems, readDay, reallocatePayment, recalcSale, recalcStock, takesAccount, withAccount, withDebtCustomer, withSplit } from "@/lib/voice/drafts";
 import { canRecord, canSpeak } from "@/lib/voice/recorder";
 import { setSpeaking, setVoiceData, UNDO_SECONDS, useVoice, voice } from "@/lib/voice/store";
-import type { Origin, StockLine, VoiceDraft, VoicePayMethod } from "@/lib/voice/types";
+import type { DraftAccount, Origin, StockLine, VoiceDraft, VoicePayMethod } from "@/lib/voice/types";
 
 const EXAMPLES = [
   "Wellington bought HP charger and owes 1000",
@@ -120,6 +122,7 @@ function VoiceSheet({ onClose }: { onClose: () => void }) {
   const customers = useLoader(`customers:${b.business.id}`, () => fetchCustomers(b.business.id));
   const debts = useLoader(`debts:${b.branch.id}`, () => fetchOpenDebts(b.business.id, b.branch.id));
   const suppliers = useLoader(`suppliers:${b.business.id}`, () => fetchSuppliers(b.business.id));
+  const accounts = usePaymentAccounts();
   setVoiceData({
     businessId: b.business.id,
     branchId: b.branch.id,
@@ -129,6 +132,7 @@ function VoiceSheet({ onClose }: { onClose: () => void }) {
     customers: customers.data ?? [],
     debts: debts.data ?? [],
     suppliers: suppliers.data ?? [],
+    accounts,
   });
 
   const s = useVoice();
@@ -292,6 +296,7 @@ function VoiceSheet({ onClose }: { onClose: () => void }) {
                 showCosts={b.includeCosts}
                 customers={customers.data ?? []}
                 suppliers={suppliers.data ?? []}
+                accounts={accounts}
                 onChange={(d) => voice.updateDraft(i, d)}
                 onRemove={() => voice.removeDraft(i)}
               />
@@ -681,6 +686,42 @@ const Row = ({ label, children, hint }: { label: string; children: React.ReactNo
 
 const Meta = ({ children }: { children: React.ReactNode }) => <p className="text-[13px] text-ra-stone">{children}</p>;
 
+/**
+ * The account a transfer or POS payment went into, as on the sale and payment
+ * forms: only accounts that take this kind of payment. For a split, the
+ * account the transfer part went into.
+ */
+function AccountPicker({ method, accounts, value, onChange }: { method: VoicePayMethod; accounts: PaymentAccount[]; value?: DraftAccount | null; onChange: (a: DraftAccount | null) => void }) {
+  if (!takesAccount(method)) return null;
+  const pos = method === "pos";
+  const label = pos ? "POS terminal" : method === "mixed" ? "Transfer paid into" : "Paid into";
+  const options = accountsFor(accounts, method);
+  return (
+    <div className="flex flex-col gap-1.5 py-1">
+      <p className="text-[14px] font-medium text-ra-graphite">{label}</p>
+      {options.length ? (
+        <Chips
+          label={label}
+          options={[{ value: "", label: "Not said" }, ...options.map((a) => ({ value: a.id, label: accountLabel(a) }))]}
+          value={value?.id ?? ""}
+          onChange={(id) => {
+            const a = options.find((x) => x.id === id);
+            onChange(a ? { id: a.id, name: a.name, channel: a.channel } : null);
+          }}
+        />
+      ) : (
+        <p className="text-[12.5px] text-ra-stone">
+          {pos ? "No POS terminals" : "No bank accounts"} set up yet. Add them in{" "}
+          <Link href="/app/settings" className="text-ra-brand-text font-medium hover:underline">
+            Business Settings
+          </Link>
+          .
+        </p>
+      )}
+    </div>
+  );
+}
+
 function DraftCard({
   draft,
   onChange,
@@ -689,6 +730,7 @@ function DraftCard({
   saved,
   customers,
   suppliers,
+  accounts,
 }: {
   draft: VoiceDraft;
   onChange: (d: VoiceDraft) => void;
@@ -697,6 +739,7 @@ function DraftCard({
   saved?: boolean;
   customers: Customer[];
   suppliers: Supplier[];
+  accounts: PaymentAccount[];
 }) {
   const problems = draftProblems(draft);
   const personFor = (name: string) => {
@@ -791,6 +834,7 @@ function DraftCard({
               <NumberBox label="Cash part" value={draft.cashAmount ?? 0} onCommit={(n) => onChange(recalcSale({ ...draft, cashAmount: n }))} />
             </Row>
           )}
+          <AccountPicker method={draft.paymentMethod} accounts={accounts} value={draft.account} onChange={(a) => onChange(withAccount(draft, a))} />
           <Row label="Paid now" hint={ORIGIN[draft.paidFrom]}>
             <NumberBox label="Amount paid now" value={draft.amountPaid} onCommit={(n) => onChange(recalcSale({ ...draft, amountPaid: n }, "paid"))} />
           </Row>
@@ -916,6 +960,7 @@ function DraftCard({
               <NumberBox label="Cash part" value={draft.cashAmount ?? 0} onCommit={(n) => onChange(withSplit({ ...draft, cashAmount: n }))} />
             </Row>
           )}
+          <AccountPicker method={draft.paymentMethod} accounts={accounts} value={draft.account} onChange={(a) => onChange(withAccount(draft, a))} />
           <Meta>Balance after: {money(Math.max(0, draft.totalOwed - draft.amount))}</Meta>
         </>
       )}

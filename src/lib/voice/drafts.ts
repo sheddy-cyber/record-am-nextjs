@@ -8,9 +8,10 @@
 // unit-tested from Node.
 // ============================================================
 
+import { accountTakes } from './engine/build';
 import { findDates } from './engine/dates';
 import { tokenize } from './engine/text';
-import type { DebtDraft, Origin, PaymentDraft, SaleDraft, SaleLine, StockDraft, StockLine, VoiceDraft } from './engine/types';
+import type { DebtDraft, DraftAccount, Origin, PaymentDraft, SaleDraft, SaleLine, StockDraft, StockLine, VoiceDraft, VoicePayMethod } from './engine/types';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const money = (n: number) => `₦${Math.round(n).toLocaleString('en-NG')}`;
@@ -20,6 +21,27 @@ const NEW_CUSTOMER = /is not in your customers/;
 const LINE_CHECK = /is far from your price|is a lot\. Check the quantity/;
 const STALE_NOTE = /^(Paid worked out|Owing worked out|Price worked out|Price taken as|Discount of|Prices raised)/;
 const QUANTITY_NOTE = /^Quantity taken as 1/;
+/** The engine's checks on a named account ("fits more than one of your accounts"). */
+const ACCOUNT_CHECK = /fits more than one of your|is set up for transfers, not POS|is set up as a POS terminal, not for transfers|said is no longer in your list/;
+
+/** Whether this payment is paid into an account (transfer, POS, or a split's transfer part). */
+export const takesAccount = (m: VoicePayMethod) => m === 'transfer' || m === 'pos' || m === 'mixed';
+
+/**
+ * The account kept after the payment type changes: one that cannot take the
+ * new type (a bank account after switching to POS, any account for cash) is
+ * dropped, as the forms only list accounts that take the chosen type.
+ */
+function fitAccount<T extends SaleDraft | PaymentDraft>(d: T): T {
+  const account = d.account && accountTakes(d.account, d.paymentMethod) ? d.account : null;
+  const warnings = takesAccount(d.paymentMethod) ? d.warnings : d.warnings.filter((w) => !ACCOUNT_CHECK.test(w));
+  return { ...d, account, warnings };
+}
+
+/** The account picked on the card (or none): any check about the account said goes with it. */
+export function withAccount<T extends SaleDraft | PaymentDraft>(d: T, account: DraftAccount | null): T {
+  return { ...d, account, warnings: d.warnings.filter((w) => !ACCOUNT_CHECK.test(w)) };
+}
 
 /** Price and quantity checks for sale lines (also made by the engine). */
 function saleLineChecks(lines: SaleLine[]) {
@@ -85,10 +107,12 @@ export function recalcSale(d: SaleDraft, edited?: 'paid' | 'owed'): SaleDraft {
     transferAmount = undefined;
   }
   const checks = saleLineChecks(lines);
-  const warnings = d.warnings.filter((w) => !LINE_CHECK.test(w) && !NEW_CUSTOMER.test(w));
+  const fitted = fitAccount(d);
+  const warnings = fitted.warnings.filter((w) => !LINE_CHECK.test(w) && !NEW_CUSTOMER.test(w));
   if (d.customer?.isNew) warnings.unshift(`${d.customer.name} is not in your customers. They will be added as a new customer.`);
   return {
     ...d,
+    account: fitted.account,
     lines,
     subtotal,
     discount,
@@ -152,9 +176,9 @@ export function reallocatePayment(d: PaymentDraft, amount: number): PaymentDraft
 
 /** Keeps a split payment's cash and transfer parts adding up to the amount. */
 export function withSplit(d: PaymentDraft): PaymentDraft {
-  if (d.paymentMethod !== 'mixed') return { ...d, cashAmount: undefined, transferAmount: undefined };
+  if (d.paymentMethod !== 'mixed') return fitAccount({ ...d, cashAmount: undefined, transferAmount: undefined });
   const cash = clamp(round2(d.cashAmount ?? d.amount), 0, d.amount);
-  return { ...d, cashAmount: cash, transferAmount: round2(d.amount - cash) };
+  return fitAccount({ ...d, cashAmount: cash, transferAmount: round2(d.amount - cash) });
 }
 
 /** A debt with the new-customer warning kept in step with the name. */

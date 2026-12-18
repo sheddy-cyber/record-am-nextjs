@@ -83,6 +83,10 @@ export interface Command {
   choices?: NumberChoice[];
   /** Checks the user already answered, so they are not asked again. */
   accepted?: string[];
+  /** The bank account or POS terminal said ("transfer to Opay"), as said. */
+  account?: string | null;
+  /** That account's id, when the words name exactly one of the shop's accounts. */
+  accountId?: string | null;
 }
 
 export interface NumberChoice {

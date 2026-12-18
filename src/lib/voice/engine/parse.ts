@@ -48,6 +48,7 @@ import {
 } from './lexicon';
 import { isKnownPersonWord, nameWords, pickPerson, pickProduct, productCandidates, wordSim, type Candidate, type EnginePerson, type EngineProduct } from './match';
 import { normalizeText, tokenize, titleCase, type Tok } from './text';
+import type { EngineAccount } from './types';
 
 export interface ReadContext {
   today: string;
@@ -58,9 +59,21 @@ export interface ReadContext {
   debtors: { id?: string; name: string; balance: number }[];
   /** Words said before for a product, learned from earlier choices ("charger" → HP Charger's id). */
   aliases?: Record<string, string>;
+  /** The shop's bank accounts and POS terminals ("transfer to Opay" names one). */
+  accounts?: EngineAccount[];
 }
 
-type Cls = 'num' | 'date' | 'filler' | 'stop' | 'pron' | 'cue' | 'unit' | 'product' | 'person' | 'item' | 'content';
+type Cls = 'num' | 'date' | 'filler' | 'stop' | 'pron' | 'cue' | 'unit' | 'product' | 'person' | 'item' | 'account' | 'content';
+
+/** A bank account or POS terminal named in the sentence. */
+interface AccountSpan {
+  start: number;
+  end: number;
+  /** As said ("GTB", "my Opay"). */
+  said: string;
+  /** The shop's accounts those words fit best: one when it is clear. */
+  accounts: EngineAccount[];
+}
 
 interface ProductSpan {
   start: number;
@@ -126,10 +139,14 @@ export function readUtterance(text: string, ctx: ReadContext): Reading {
   const cls: Cls[] = new Array(n).fill('content');
   const w = (k: number) => toks[k]?.w ?? '';
 
-  // Dates first: "Friday", "the 15th" are not names or quantities.
-  const dates = findDates(toks, ctx.today);
+  // Bank accounts and POS terminals ("transfer to my Opay", "Moniepoint POS", "First Bank").
+  const accountSpans = findAccounts(toks, cls, ctx);
+  for (const s of accountSpans) for (let k = s.start; k < s.end; k++) cls[k] = 'account';
+
+  // Dates next: "Friday", "the 15th" are not names or quantities.
+  const dates = findDates(toks, ctx.today).filter((d) => !accountSpans.some((a) => d.start < a.end && a.start < d.end));
   for (const d of dates) for (let k = d.start; k < d.end; k++) cls[k] = 'date';
-  for (let k = 0; k < n; k++) if (cls[k] !== 'date' && toks[k].num !== undefined) cls[k] = 'num';
+  for (let k = 0; k < n; k++) if (cls[k] === 'content' && toks[k].num !== undefined) cls[k] = 'num';
 
   // Correction markers left in the text ("sorry", "I mean") before a name or product.
   const correctionAt = new Set<number>();
@@ -174,7 +191,7 @@ export function readUtterance(text: string, ctx: ReadContext): Reading {
   const commands: Command[] = [];
   let lastPerson: PersonSpan | null = null;
   for (const g of groups) {
-    const cmd = readGroup(g, toks, cls, productSpans, itemSpans, personSpans, dates, ctx, used, lastPerson);
+    const cmd = readGroup(g, toks, cls, productSpans, itemSpans, personSpans, accountSpans, dates, ctx, used, lastPerson);
     if (cmd) commands.push(cmd);
     const persons = personSpans.filter((p) => p.start >= g.start && p.end <= g.end);
     if (persons.length) lastPerson = persons[persons.length - 1];
@@ -519,6 +536,102 @@ function isNameSlot(toks: Tok[], start: number, end: number): boolean {
   return false;
 }
 
+// ─── Accounts ───────────────────────────────────────────────────────────────
+
+/** Words in account names that say what kind of account it is, not which one. */
+const ACCOUNT_GENERIC = new Set(['bank', 'account', 'acct', 'acc', 'pos', 'terminal', 'machine', 'card', 'my', 'our', 'the', 'plc', 'ltd', 'limited', 'mfb', 'microfinance', 'business', 'shop', 'store', 'main', 'current', 'savings', 'personal', 'and', 'of', 'mobile', 'money', 'wallet', 'app']);
+/** Words before a name that make it the account paid into ("into my GTB", "via Opay"). */
+const ACCOUNT_BEFORE = new Set(['into', 'via', 'through', 'my', 'our']);
+/** "paid to / with / in Zenith", after a payment word. */
+const ACCOUNT_PREP = new Set(['to', 'with', 'in', 'using', 'on', 'for', 'na']);
+/** Money moving, before "to Zenith" ("sent it to", "it went to", "paid with"). */
+const ACCOUNT_MOVE = new Set(['paid', 'pay', 'pays', 'paying', 'sent', 'send', 'sends', 'went', 'go', 'entered', 'enter', 'received', 'receive', 'credited', 'deposited', 'deposit', 'put', 'drop', 'dropped']);
+
+/**
+ * The shop's accounts named in the sentence. A full name ("First Bank") always
+ * counts. One distinctive word ("Opay", "GTB", "Zenith") counts when it is a
+ * payment app's name, or sits next to payment words ("transfer to Zenith",
+ * "into my Access", "Moniepoint POS", "Zenith account"), so a word like
+ * "first" or "access" said in passing is not taken for an account.
+ */
+function findAccounts(toks: Tok[], cls: Cls[], ctx: ReadContext): AccountSpan[] {
+  const accounts = ctx.accounts ?? [];
+  if (!accounts.length) return [];
+  const n = toks.length;
+  // Number words count too: "First Bank".
+  const free = (k: number) => k >= 0 && k < n && cls[k] !== 'date' && cls[k] !== 'filler' && /^[a-z]+$/.test(toks[k].w);
+  const same = (said: string, name: string) =>
+    said === name || wordSim(said, name) >= 0.88 || (said.length >= 3 && name.length > said.length && name.startsWith(said) && /^[a-z]+$/.test(said) && !ACCOUNT_GENERIC.has(said));
+  /** How many tokens from k say this word: one, or two run together ("gt bank", "palm pay"). */
+  const spell = (k: number, word: string) => (free(k) && same(toks[k].w, word) ? 1 : free(k) && free(k + 1) && same(toks[k].w + toks[k + 1].w, word) ? 2 : 0);
+  const payWord = (k: number) => k >= 0 && k < n && (TRANSFER_WORDS.has(toks[k].w) || POS_WORDS.has(toks[k].w));
+  const moveWord = (k: number) => k >= 0 && k < n && (payWord(k) || ACCOUNT_MOVE.has(toks[k].w));
+  const kindWord = (k: number) => free(k) && ACCOUNT_GENERIC.has(toks[k].w) && !['my', 'our', 'the', 'and', 'of'].includes(toks[k].w);
+  /**
+   * Whether words at start..end are said as an account: the words themselves say so
+   * ("First Bank", "Moniepoint POS", "Opay"), or what is around them does ("into Zenith",
+   * "transfer to Zenith", "paid with Zenith", "it went to Access"). A bare "first" or a
+   * customer's name never becomes an account.
+   */
+  const saidAsAccount = (start: number, end: number) => {
+    for (let j = start; j < end; j++) if (payWord(j) || kindWord(j)) return true;
+    let p = start - 1;
+    if (ACCOUNT_BEFORE.has(toks[p]?.w ?? '')) return true;
+    if (['my', 'our', 'the'].includes(toks[p]?.w ?? '')) p--;
+    if (ACCOUNT_PREP.has(toks[p]?.w ?? '') && (moveWord(p - 1) || moveWord(p - 2) || moveWord(p - 3))) return true;
+    // "transfer, Zenith" / "Zenith transfer" (not "on the first, transfer").
+    return payWord(start - 1) || (payWord(end) && !toks[end].pause);
+  };
+  const found: (AccountSpan & { score: number })[] = [];
+  for (const account of accounts) {
+    const all = normalizeText(account.name).split(' ').filter((x) => x && !/^\d+$/.test(x));
+    const distinctive = all.filter((x) => !ACCOUNT_GENERIC.has(x) && x.length >= 2);
+    if (!distinctive.length) continue;
+    /** Name words said in the span: more of them is a closer fit ("Zenith shop" over "Zenith personal"). */
+    const fitOf = (from: number, to: number) => toks.slice(from, to).filter((t) => all.some((x) => same(t.w, x))).length;
+    for (let k = 0; k < n; k++) {
+      // The whole name, kind words included ("First Bank", "Moniepoint POS").
+      let at = k;
+      for (const word of all) {
+        const used = spell(at, word);
+        if (!used) {
+          at = -1;
+          break;
+        }
+        at += used;
+      }
+      if (at > k && saidAsAccount(k, at)) {
+        found.push({ start: k, end: at, said: toks.slice(k, at).map((t) => t.w).join(' '), accounts: [account], score: 100 + all.length });
+        continue;
+      }
+      // Its distinctive words in order ("GTB" for "GTBank", "Zenith" for "Zenith Bank"), with kind words after.
+      at = k;
+      for (const word of distinctive) {
+        const used = spell(at, word);
+        if (!used) break;
+        at += used;
+      }
+      if (at === k) continue;
+      let end = at;
+      while (end < at + 2 && kindWord(end)) end++;
+      if (!saidAsAccount(k, end)) continue;
+      found.push({ start: k, end, said: toks.slice(k, end).map((t) => t.w).join(' '), accounts: [account], score: fitOf(k, end) });
+    }
+  }
+  // The same words fitting several accounts equally well: kept together (the card asks which).
+  const spans: (AccountSpan & { score: number })[] = [];
+  for (const f of found.sort((a, b) => b.score - a.score || b.end - b.start - (a.end - a.start))) {
+    const twin = spans.find((x) => x.start === f.start && x.end === f.end);
+    if (twin) {
+      if (f.score === twin.score && !twin.accounts.includes(f.accounts[0])) twin.accounts.push(f.accounts[0]);
+      continue;
+    }
+    if (spans.some((x) => f.start < x.end && x.start < f.end)) continue;
+    spans.push({ ...f, accounts: [...f.accounts] });
+  }
+  return spans.sort((a, b) => a.start - b.start).map((x) => ({ start: x.start, end: x.end, said: x.said, accounts: x.accounts }));
+}
+
 function findPeople(toks: Tok[], cls: Cls[], ctx: ReadContext, correctionAt: Set<number>): PersonSpan[] {
   const out: PersonSpan[] = [];
   const n = toks.length;
@@ -632,7 +745,7 @@ function strongAction(toks: Tok[], cls: Cls[], start: number, end: number, produ
     // A name said at the very start of the sentence ("Wellington bought …")
     return people.some((p) => p.end <= k && p.start <= start + 1);
   };
-  const expenseHere = toks.slice(start, end).some((t, j) => EXPENSE_WORDS[t.w] && cls[start + j] !== 'product' && cls[start + j] !== 'person') ||
+  const expenseHere = toks.slice(start, end).some((t, j) => EXPENSE_WORDS[t.w] && cls[start + j] !== 'product' && cls[start + j] !== 'person' && cls[start + j] !== 'account') ||
     has(words, ['light', 'bill']) >= 0 || has(words, ['water', 'bill']) >= 0;
   const supplierAfterFrom = toks.slice(start, end).some((t, j) => t.w === 'from' && (cls[start + j + 1] === 'person' || cls[start + j + 1] === 'content'));
 
@@ -816,6 +929,7 @@ function readGroup(
   allProducts: ProductSpan[],
   allItems: ItemSpan[],
   allPeople: PersonSpan[],
+  allAccounts: AccountSpan[],
   dates: FoundDate[],
   ctx: ReadContext,
   used: Set<number>,
@@ -835,7 +949,8 @@ function readGroup(
   const hasGoods = products.length > 0 || unknownItems.length > 0;
   const nums = toks.slice(g.start, g.end).filter((t) => cls[t.i] === 'num');
   const hasMoney = nums.some((t) => t.money || t.num! >= 50);
-  const expenseWord = toks.slice(g.start, g.end).find((t) => EXPENSE_WORDS[t.w] && cls[t.i] !== 'product' && cls[t.i] !== 'person');
+  // "bank" in "First Bank" is the account paid into, not bank charges.
+  const expenseWord = toks.slice(g.start, g.end).find((t) => EXPENSE_WORDS[t.w] && cls[t.i] !== 'product' && cls[t.i] !== 'person' && cls[t.i] !== 'account');
   const payWord = words.some((x) => PAY_WORDS.has(x));
   const personSaid = people.length > 0;
   const debtorNamed = people.some((p) => isDebtor(p, ctx));
@@ -871,6 +986,19 @@ function readGroup(
   else if (transfer) cmd.method = 'transfer';
   else if (pos) cmd.method = 'pos';
   else if (cash) cmd.method = 'cash';
+
+  // The account paid into: "transfer to Opay", "into my GTB", "Moniepoint POS".
+  // Naming one says how it was paid when nothing else did; with cash too, it is a split.
+  const account = allAccounts.find((a) => a.start >= g.start && a.end <= g.end);
+  if (account) {
+    const posOnly = account.accounts.every((a) => a.channel === 'pos');
+    if (!cmd.method) cmd.method = posOnly ? 'pos' : 'transfer';
+    else if (cmd.method === 'cash') cmd.method = 'mixed';
+    // Words that fit two accounts ("Opay" and "Opay POS"): the one that takes this payment.
+    const taking = account.accounts.length > 1 ? account.accounts.filter((a) => (cmd.method === 'pos' ? a.channel !== 'transfer' : a.channel !== 'pos')) : account.accounts;
+    cmd.account = account.said;
+    cmd.accountId = taking.length === 1 ? taking[0].id : null;
+  }
 
   // ── Paid in full / on credit / half ─────────────────────────────────────
   const fullAt = FULL_PHRASES.map((p) => has(words, p)).filter((i) => i >= 0);
@@ -1144,11 +1272,12 @@ function readGroup(
     // Split payment: "5000 cash and 3000 transfer", "cash 5k, transfer the rest"
     // The method word right after the number wins ("5k transfer 7k cash"), then "by transfer", then the word before.
     const isCash = (x?: string) => !!x && CASH_WORDS.has(x);
-    const isBank = (x?: string) => !!x && (TRANSFER_WORDS.has(x) || POS_WORDS.has(x));
+    const isBank = (x?: string, at?: number) => !!x && (TRANSFER_WORDS.has(x) || POS_WORDS.has(x) || (at !== undefined && cls[at] === 'account'));
     const nx = toks[k + 1]?.w === 'naira' ? k + 2 : k + 1;
-    const viaWord = ['by', 'in', 'via', 'through', 'na', 'for', 'with'].includes(toks[nx]?.w ?? '') && nx + 1 < g.end;
-    const nextM = isCash(toks[nx]?.w) ? 'cash' : isBank(toks[nx]?.w) ? 'bank' : viaWord && isCash(toks[nx + 1]?.w) ? 'cash' : viaWord && isBank(toks[nx + 1]?.w) ? 'bank' : null;
-    const prevM = isCash(toks[k - 1]?.w) ? 'cash' : isBank(toks[k - 1]?.w) ? 'bank' : null;
+    const viaWord = ['by', 'in', 'into', 'via', 'through', 'na', 'for', 'with', 'to'].includes(toks[nx]?.w ?? '') && nx + 1 < g.end;
+    const viaMine = viaWord && ['my', 'our', 'the'].includes(toks[nx + 1]?.w ?? '') ? nx + 2 : nx + 1;
+    const nextM = isCash(toks[nx]?.w) ? 'cash' : isBank(toks[nx]?.w, nx) ? 'bank' : viaWord && isCash(toks[nx + 1]?.w) ? 'cash' : viaWord && isBank(toks[viaMine]?.w, viaMine) ? 'bank' : null;
+    const prevM = isCash(toks[k - 1]?.w) ? 'cash' : isBank(toks[k - 1]?.w, k - 1) ? 'bank' : null;
     const m = toks[nx]?.pause ? prevM : nextM ?? prevM;
     const cashNear = m === 'cash';
     const transferNear = m === 'bank';
@@ -1364,6 +1493,7 @@ function readGroup(
     const DESC_NOUNS = new Set(['shop', 'store', 'office', 'house', 'generator', 'gen', 'car', 'motor', 'bus', 'van', 'staff', 'bill', 'bills', 'goods', 'market', 'monthly', 'month', 'week', 'weekly', 'daily']);
     for (let k = g.start; k < g.end; k++) {
       const x = toks[k].w;
+      if (cls[k] === 'account') continue;
       if (EXPENSE_WORDS[x] || has(['light', 'bill', 'water'], [x]) >= 0) {
         if (!cmd.category) cmd.category = EXPENSE_WORDS[x] as Command['category'];
         descWords.push(x);

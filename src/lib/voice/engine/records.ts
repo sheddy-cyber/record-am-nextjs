@@ -123,6 +123,10 @@ export function saleTotals<P extends CartProduct>(
 
 const dayToIso = (day?: string) => (day ? new Date(`${day}T12:00:00`).toISOString() : undefined);
 
+/** The account a transfer, POS or split payment went into, as the forms save it (none for cash). */
+const accountFields = (method: string, account: { id: string; name: string } | null | undefined) =>
+  account && (method === 'transfer' || method === 'pos' || method === 'mixed') ? { paymentAccountId: account.id, bankName: account.name } : { paymentAccountId: undefined, bankName: undefined };
+
 /** A sale draft as the sale form would save it. */
 export function saleFields<P extends CartProduct>(draft: SaleDraft, productOf: (id: string) => P): SaleFields<P> {
   const discounts = spreadDiscount(
@@ -137,8 +141,7 @@ export function saleFields<P extends CartProduct>(draft: SaleDraft, productOf: (
     customerName: draft.customer?.name ?? '',
     customerPhone: '',
     paymentMethod: draft.paymentMethod,
-    paymentAccountId: undefined,
-    bankName: undefined,
+    ...accountFields(draft.paymentMethod, draft.account),
     notes: draft.note,
     ...totals,
     // Said by voice; the sale form has no box for these.
@@ -183,8 +186,7 @@ export function repaymentFields(draft: PaymentDraft) {
       paymentMethod: method,
       cashAmount,
       transferAmount,
-      paymentAccountId: undefined as string | undefined,
-      bankName: undefined as string | undefined,
+      ...(accountFields(method, draft.account) as { paymentAccountId: string | undefined; bankName: string | undefined }),
       notes: 'Recorded by voice' as string | undefined,
     };
   });

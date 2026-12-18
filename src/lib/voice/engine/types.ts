@@ -36,12 +36,25 @@ export interface SaleLine {
   isService: boolean;
 }
 
+/** A bank account or POS terminal the shop is paid into (set up in Settings). */
+export interface EngineAccount {
+  id: string;
+  name: string;
+  /** What it takes: transfers, POS payments, or both. */
+  channel: 'transfer' | 'pos' | 'both';
+}
+
+/** The account a transfer or POS payment went into, as the forms record it. */
+export type DraftAccount = EngineAccount;
+
 export interface SaleDraft {
   kind: 'sale';
   lines: SaleLine[];
   customer: DraftPerson | null;
   paymentMethod: VoicePayMethod;
   paymentAssumed: boolean;
+  /** Transfer or POS: the account paid into; a split: the account the transfer part went into. */
+  account?: DraftAccount | null;
   subtotal: number;
   discount: number;
   total: number;
@@ -119,6 +132,8 @@ export interface PaymentDraft {
   amountFrom: Origin;
   paymentMethod: VoicePayMethod;
   paymentAssumed: boolean;
+  /** Transfer or POS: the account paid into; a split: the account the transfer part went into. */
+  account?: DraftAccount | null;
   cashAmount?: number;
   transferAmount?: number;
   totalOwed: number;

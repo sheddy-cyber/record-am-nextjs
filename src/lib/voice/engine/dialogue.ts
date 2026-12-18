@@ -48,7 +48,25 @@ const readCtx = (ctx: EngineContext): ReadContext => ({
   suppliers: ctx.suppliers,
   debtors: ctx.openDebts.map((d) => ({ id: d.customerId, name: d.customerName, balance: d.balance })),
   aliases: ctx.aliases,
+  accounts: ctx.accounts,
 });
+
+const TAKES_ACCOUNT = new Set<VoiceAction | null>(['sale', 'debt_payment']);
+
+/**
+ * The model's reading has no account field: the account named in the
+ * sentence ("transfer to my Opay") is taken from the shop's own list, for the
+ * one sale or payment it belongs to.
+ */
+function withSpokenAccount(text: string, r: Reading, ctx: EngineContext): Reading {
+  if (r.source !== 'model' || !ctx.accounts?.length) return r;
+  const local = readUtterance(text, readCtx(ctx)).commands.filter((c) => c.account);
+  const paying = r.commands.filter((c) => TAKES_ACCOUNT.has(c.action) && c.method && c.method !== 'cash');
+  if (local.length !== 1 || paying.length !== 1) return r;
+  paying[0].account = local[0].account;
+  paying[0].accountId = local[0].accountId;
+  return r;
+}
 
 const wordsOf = (text: string) => normalizeText(text).split(' ').filter(Boolean);
 const hasPhrase = (words: string[], phrase: string[]) => words.some((_, i) => phrase.every((p, j) => words[i + j] === p));
@@ -69,7 +87,7 @@ function finish(state: Pending, result: BuildResult): Turn {
 /** First sentence: read it (locally, or a reading the model gave) and work it out. */
 export function startTurn(text: string, ctx: EngineContext, reading?: Reading): Turn {
   if (isCancel(text)) return { status: 'cancelled' };
-  const r = reading ?? readUtterance(text, readCtx(ctx));
+  const r = reading ? withSpokenAccount(text, { ...reading, commands: reading.commands.map(cloneCommand) }, ctx) : readUtterance(text, readCtx(ctx));
   const state: Pending = { commands: r.commands.map(cloneCommand), question: null, said: [text], asked: 0, learned: {}, unknown: r.unknown };
   if (r.notRecord) return { status: 'unsupported', state, message: r.notRecord, final: true };
   if (!r.commands.length) {
@@ -562,6 +580,10 @@ function mergeMoney(c: Command, x: Command) {
   for (const k of ['total', 'discount', 'discountPercent', 'method', 'cashPart', 'transferPart', 'dueDate', 'date', 'note'] as const) {
     if (x[k] !== null) (c as Record<typeof k, unknown>)[k] = x[k];
   }
+  if (x.account) {
+    c.account = x.account;
+    c.accountId = x.accountId ?? null;
+  }
   if (x.discount !== null) c.discountPercent = null;
   if (x.discountPercent !== null) c.discount = null;
   if (x.amount !== null && (c.action === 'new_debt' || c.action === 'debt_payment' || c.action === 'expense')) c.amount = x.amount;
@@ -745,8 +767,19 @@ function commandFromDraft(d: VoiceDraft, prev: Command): Command {
   };
   const method = (m: PayDraft) => {
     if (!m.paymentAssumed) c.method = m.paymentMethod;
+    // As on the card: the cash part is kept and the transfer part is the rest, so a
+    // later "make it 2" moves the extra money to transfer instead of asking again.
     c.cashPart = m.paymentMethod === 'mixed' ? m.cashAmount ?? null : null;
-    c.transferPart = m.paymentMethod === 'mixed' ? m.transferAmount ?? null : null;
+    c.transferPart = null;
+    // The account picked on the card. Words heard that fit no one account are kept (the card
+    // still asks to pick it) until an account is picked, or the payment becomes cash.
+    if (m.account) {
+      c.account = m.account.name;
+      c.accountId = m.account.id;
+    } else if (c.accountId || m.paymentMethod === 'cash') {
+      c.account = null;
+      c.accountId = null;
+    }
   };
   switch (d.kind) {
     case 'sale': {
@@ -824,5 +857,5 @@ function commandFromDraft(d: VoiceDraft, prev: Command): Command {
   }
 }
 
-type PayDraft = { paymentMethod: Command['method'] & string; paymentAssumed: boolean; cashAmount?: number; transferAmount?: number };
+type PayDraft = { paymentMethod: Command['method'] & string; paymentAssumed: boolean; cashAmount?: number; transferAmount?: number; account?: { id: string; name: string } | null };
 const emptyItemFor = (name: string): CommandItem => emptyItem({ name });

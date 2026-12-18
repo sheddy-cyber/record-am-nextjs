@@ -113,7 +113,7 @@ function rawWords(text: string): Raw[] {
  * Reads a run of number words. Returns the value and how many words were
  * used, or null if the run doesn't start with a number.
  */
-function readNumber(words: string[], start: number): { value: number; used: number; alts?: number[] } | null {
+function readNumber(words: string[], start: number, pauses?: boolean[]): { value: number; used: number; alts?: number[] } | null {
   let total = 0;
   let current = 0;
   let seen = false;
@@ -123,6 +123,8 @@ function readNumber(words: string[], start: number): { value: number; used: numb
   let decimalNext = false;
   for (let k = start; k < words.length; k++) {
     const w = words[k];
+    // A pause ends the number: "paid 5k, 2k cash" is 5,000 then 2,000.
+    if (k > start && pauses?.[k]) break;
     if (decimalNext) {
       // "two point five"
       const d = w in UNITS ? UNITS[w] : isDigits(w) ? Number(w) : null;
@@ -233,6 +235,7 @@ function readNumber(words: string[], start: number): { value: number; used: numb
 export function tokenize(text: string): Tok[] {
   const raw = rawWords(text);
   const words = raw.map((r) => r.w);
+  const pauses = raw.map((r) => r.pause);
   const out: Tok[] = [];
   let moneyBefore = false;
   for (let k = 0; k < words.length; k++) {
@@ -252,7 +255,7 @@ export function tokenize(text: string): Tok[] {
       moneyBefore = false;
       continue;
     }
-    const read = readNumber(words, k);
+    const read = readNumber(words, k, pauses);
     if (read) {
       let used = read.used;
       let money = moneyBefore;

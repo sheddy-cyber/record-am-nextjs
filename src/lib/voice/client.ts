@@ -9,10 +9,10 @@
 //     engine could not make sense of a sentence.
 
 import { localDateString } from "@/lib/data/queries";
-import type { Customer, CustomerDebt, Product, Supplier } from "@/lib/shared/types";
+import type { Customer, CustomerDebt, PaymentAccount, Product, Supplier } from "@/lib/shared/types";
 import { validateReading, type Reading } from "./engine/command";
 import type { EngineContext } from "./engine/dialogue";
-import type { VoiceOpenDebt, VoicePerson, VoiceProduct } from "./types";
+import type { VoiceAccount, VoiceOpenDebt, VoicePerson, VoiceProduct } from "./types";
 
 export type VoiceErrorKind = "offline" | "busy" | "timeout" | "no_speech" | "service" | "signed_out" | "too_long";
 
@@ -32,6 +32,8 @@ export interface VoiceData {
   customers: Customer[];
   suppliers: Supplier[];
   debts: CustomerDebt[];
+  /** Bank accounts and POS terminals (Business Settings → Payment accounts). */
+  accounts: PaymentAccount[];
   branchId: string;
 }
 
@@ -40,7 +42,7 @@ export const today = () => ({ day: localDateString(), weekday: WEEKDAYS[new Date
 
 // ─── What the shop knows ────────────────────────────────────────────────────
 
-/** The shop's products, customers, suppliers and open debts, as the engine reads them. */
+/** The shop's products, customers, suppliers, open debts and payment accounts, as the engine reads them. */
 export function engineContext(data: VoiceData): EngineContext {
   const products: VoiceProduct[] = data.products
     .filter((p) => p.is_active !== false)
@@ -58,9 +60,10 @@ export function engineContext(data: VoiceData): EngineContext {
   const openDebts: VoiceOpenDebt[] = data.debts
     .filter((d) => d.status !== "settled" && Number(d.balance) > 0)
     .map((d) => ({ id: d.id, customerId: d.customer_id, customerName: d.customer_name, balance: Number(d.balance), createdAt: d.created_at }));
+  const accounts: VoiceAccount[] = data.accounts.filter((a) => a.is_active !== false).map((a) => ({ id: a.id, name: a.name, channel: a.channel }));
   const known = new Set(products.map((p) => p.id));
   const aliases = Object.fromEntries(Object.entries(loadAliases(data.businessId)).filter(([, id]) => known.has(id)));
-  return { today: today().day, products, customers, suppliers, openDebts, aliases };
+  return { today: today().day, products, customers, suppliers, openDebts, aliases, accounts };
 }
 
 // ─── Names learned from the person's choices ────────────────────────────────
@@ -88,6 +91,14 @@ export function rememberAliases(businessId: string, learned: Record<string, stri
   }
 }
 
+/** Up to 25 names: at most 4 accounts, then products, with 10 places kept for customers when there are that many. */
+function speechHints(accounts: string[], products: string[], customers: string[]) {
+  const a = accounts.slice(0, 4);
+  const c = customers.slice(0, 10);
+  const p = products.slice(0, 25 - a.length - c.length);
+  return [...a, ...p, ...customers.slice(0, 25 - a.length - p.length)];
+}
+
 function serverCatalogue(data: VoiceData, ctx: EngineContext) {
   const owes = new Map<string, number>();
   for (const d of ctx.openDebts) {
@@ -103,8 +114,13 @@ function serverCatalogue(data: VoiceData, ctx: EngineContext) {
     products: byRecent.map((p) => ({ id: p.id, name: p.name, unit: p.unit, price: p.sellingPrice })),
     customers: ctx.customers.map((c) => ({ id: c.id, name: c.name, owes: owes.get(c.id) ?? owes.get(c.name.toLowerCase()) ?? 0 })),
     suppliers: ctx.suppliers,
-    // Names to prime speech-to-text with: recently changed products, then customers.
-    hints: [...recent.slice(0, 15).map((p) => p.name), ...ctx.customers.slice(0, 10).map((c) => c.name)],
+    // Names to prime speech-to-text with (the server keeps 25): payment accounts ("Moniepoint"),
+    // recently changed products, then customers.
+    hints: speechHints(
+      (ctx.accounts ?? []).map((a) => a.name),
+      recent.map((p) => p.name),
+      ctx.customers.map((c) => c.name),
+    ),
   };
 }
 

@@ -23,7 +23,9 @@ import { nameWords, pickPerson, pickProduct, productCandidates, wordSim, type En
 import { money, normalizeText, round2, titleCase } from './text';
 import type {
   DebtDraft,
+  DraftAccount,
   DraftPerson,
+  EngineAccount,
   ExpenseDraft,
   Origin,
   PaymentDraft,
@@ -53,6 +55,8 @@ export interface BuildContext {
   suppliers: EnginePerson[];
   openDebts: OpenDebt[];
   aliases?: Record<string, string>;
+  /** Bank accounts and POS terminals (Settings → Payment accounts). */
+  accounts?: EngineAccount[];
 }
 
 export type BuildResult =
@@ -260,6 +264,31 @@ function method(c: Command, paid: number): { paymentMethod: VoicePayMethod; paym
   return { paymentMethod: 'cash', paymentAssumed: paid > 0 };
 }
 
+/** Whether an account takes this kind of payment (the forms list only those). */
+export const accountTakes = (a: { channel: EngineAccount['channel'] }, m: VoicePayMethod) =>
+  m === 'pos' ? a.channel === 'pos' || a.channel === 'both' : m === 'transfer' || m === 'mixed' ? a.channel === 'transfer' || a.channel === 'both' : false;
+
+/**
+ * The account a transfer or POS payment went into, when one was named
+ * ("transfer to Opay"). None named: left empty, as on the form, and not asked.
+ * Named but unclear, or set up for the other kind of payment: left empty with
+ * a check to pick it on the card.
+ */
+function payAccount(c: Command, m: VoicePayMethod, paid: number, ctx: BuildContext, warnings: string[]): DraftAccount | null {
+  if (paid <= 0 || !accountTakes({ channel: 'both' }, m) || (!c.account && !c.accountId)) return null;
+  const terminal = m === 'pos';
+  const found = c.accountId ? (ctx.accounts ?? []).find((a) => a.id === c.accountId) : undefined;
+  if (found && accountTakes(found, m)) return { id: found.id, name: found.name, channel: found.channel };
+  if (found) {
+    warnings.push(terminal ? `${found.name} is set up for transfers, not POS. Pick the POS terminal it went into.` : `${found.name} is set up as a POS terminal, not for transfers. Pick the account the transfer went into.`);
+  } else if (c.accountId) {
+    warnings.push(`The ${terminal ? 'POS terminal' : 'account'} said is no longer in your list. Pick the one it went into.`);
+  } else {
+    warnings.push(`"${titleCase(c.account ?? '')}" fits more than one of your ${terminal ? 'POS terminals' : 'accounts'}. Pick the one it went into.`);
+  }
+  return null;
+}
+
 // ─── Sale ───────────────────────────────────────────────────────────────────
 
 function saleDraft(c: Command, ci: number, ctx: BuildContext): SaleDraft {
@@ -410,6 +439,7 @@ function saleDraft(c: Command, ci: number, ctx: BuildContext): SaleDraft {
   const amountOwed = round2(Math.max(0, total - amountPaid));
   const parts = amountPaid > 0 ? split(c, ci, amountPaid) : {};
   const pay = method(c, amountPaid);
+  const account = payAccount(c, pay.paymentMethod, pay.paymentMethod === 'mixed' ? parts.transfer ?? 0 : amountPaid, ctx, warnings);
 
   // Who bought it.
   const customer: DraftPerson | null = c.person ? resolveCustomer(c, ci, ctx) : null;
@@ -450,6 +480,7 @@ function saleDraft(c: Command, ci: number, ctx: BuildContext): SaleDraft {
     customer,
     paymentMethod: pay.paymentMethod,
     paymentAssumed: pay.paymentAssumed,
+    account,
     subtotal,
     discount,
     total,
@@ -737,6 +768,7 @@ function paymentDraft(c: Command, ci: number, ctx: BuildContext): PaymentDraft {
     .filter((x) => x.amount > 0);
   const pay = method(c, amount);
   const parts = split(c, ci, amount);
+  const account = payAccount(c, pay.paymentMethod, pay.paymentMethod === 'mixed' ? parts.transfer ?? 0 : amount, ctx, warnings);
   if (amountFrom === 'worked_out') notes.push(c.paidInFull ? `Cleared: all ${money(totalOwed)} owed.` : `Worked out from what ${customer.name} owed (${money(totalOwed)}).`);
   if (pay.paymentAssumed) notes.push('Payment taken as cash.');
   if (allocations.length > 1) notes.push('Paid against the oldest debts first.');
@@ -750,6 +782,7 @@ function paymentDraft(c: Command, ci: number, ctx: BuildContext): PaymentDraft {
     amountFrom,
     paymentMethod: pay.paymentMethod,
     paymentAssumed: pay.paymentAssumed,
+    account,
     cashAmount: parts.cash,
     transferAmount: parts.transfer,
     totalOwed,
